@@ -1,0 +1,567 @@
+import React, { useMemo, useState } from 'react';
+import {
+  FileCheck,
+  FileText,
+  Pencil,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  TrendingUp,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  AnamnesisRecord,
+  EvolutionRecord,
+  NavSection,
+  NdiResultRecord,
+  Patient,
+  PrintableDocument,
+  SignedTermRecord,
+} from '../types';
+
+interface PatientsViewProps {
+  patients: Patient[];
+  anamneses: AnamnesisRecord[];
+  evolutions: EvolutionRecord[];
+  terms: SignedTermRecord[];
+  ndiResults: NdiResultRecord[];
+  onSavePatient: (patient: Patient) => void;
+  onDeletePatient: (id: string) => void;
+  onOpenModuleWithPatient: (section: NavSection, patientId: string) => void;
+  onPrintDocument: (doc: PrintableDocument) => void;
+  onNotify: (msg: string) => void;
+}
+
+const EMPTY_FORM: Omit<Patient, 'id' | 'createdAt'> = {
+  name: '',
+  birthDate: '',
+  cpf: '',
+  phone: '',
+  email: '',
+  profession: '',
+  gender: 'Feminino',
+  address: '',
+  insurance: 'Particular',
+  diagnosis: '',
+};
+
+export const PatientsView: React.FC<PatientsViewProps> = ({
+  patients,
+  anamneses,
+  evolutions,
+  terms,
+  ndiResults,
+  onSavePatient,
+  onDeletePatient,
+  onOpenModuleWithPatient,
+  onPrintDocument,
+  onNotify,
+}) => {
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(patients[0]?.id ?? null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<Omit<Patient, 'id' | 'createdAt'>>(EMPTY_FORM);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return patients;
+    return patients.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.cpf.toLowerCase().includes(q) ||
+        p.diagnosis.toLowerCase().includes(q) ||
+        p.phone.toLowerCase().includes(q)
+    );
+  }, [patients, search]);
+
+  const selectedPatient = useMemo(
+    () => patients.find((p) => p.id === selectedId) ?? filtered[0] ?? null,
+    [patients, selectedId, filtered]
+  );
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (patient: Patient) => {
+    setEditingId(patient.id);
+    setForm({
+      name: patient.name,
+      birthDate: patient.birthDate,
+      cpf: patient.cpf,
+      phone: patient.phone,
+      email: patient.email,
+      profession: patient.profession,
+      gender: patient.gender,
+      address: patient.address,
+      insurance: patient.insurance,
+      diagnosis: patient.diagnosis,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) return;
+    const now = new Date().toISOString().slice(0, 10);
+    const id = editingId || `pac-${Date.now()}`;
+    onSavePatient({
+      ...form,
+      id,
+      createdAt: editingId
+        ? patients.find((p) => p.id === editingId)?.createdAt || now
+        : now,
+    });
+    setSelectedId(id);
+    setModalOpen(false);
+    onNotify(editingId ? 'Cadastro do paciente atualizado.' : 'Paciente cadastrado com sucesso.');
+  };
+
+  const handleDelete = (id: string) => {
+    onDeletePatient(id);
+    if (selectedId === id) {
+      setSelectedId(patients.find((p) => p.id !== id)?.id ?? null);
+    }
+    onNotify('Paciente removido da lista.');
+  };
+
+  const handlePrintSummary = (patient: Patient) => {
+    const pAnamneses = anamneses
+      .filter((a) => a.patientId === patient.id)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const pEvolutions = evolutions
+      .filter((ev) => ev.patientId === patient.id)
+      .sort((a, b) => a.sessionNumber - b.sessionNumber || a.date.localeCompare(b.date));
+    const pNdis = ndiResults.filter((n) => n.patientId === patient.id);
+    const pTermsCount = terms.filter((t) => t.patientId === patient.id).length;
+    const latestSignature = pAnamneses.find((a) => a.signatureDataUrl)?.signatureDataUrl;
+
+    onPrintDocument({
+      title: 'Resumo Clínico Consolidado do Paciente',
+      subtitle: `${patient.diagnosis || 'Acompanhamento Fisioterapêutico'} · ${pAnamneses.length} anamnese(s) · ${pEvolutions.length} evolução(ões)`,
+      patientName: patient.name,
+      patientCpf: patient.cpf,
+      date: new Date().toLocaleDateString('pt-BR'),
+      sections: [],
+      signatureDataUrl: latestSignature,
+      signatureLabel: patient.name,
+      patientSummary: {
+        patient,
+        anamneses: pAnamneses,
+        evolutions: pEvolutions,
+        ndiResults: pNdis,
+        termsCount: pTermsCount,
+      },
+    });
+  };
+
+  const patientAnamneses = selectedPatient
+    ? anamneses.filter((a) => a.patientId === selectedPatient.id)
+    : [];
+  const patientEvolutions = selectedPatient
+    ? evolutions.filter((ev) => ev.patientId === selectedPatient.id)
+    : [];
+  const patientTerms = selectedPatient
+    ? terms.filter((t) => t.patientId === selectedPatient.id)
+    : [];
+  const patientNdis = selectedPatient
+    ? ndiResults.filter((n) => n.patientId === selectedPatient.id)
+    : [];
+
+  return (
+    <div className="space-y-6 max-w-6xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Pacientes Cadastrados</h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Gerencie fichas clínicas, histórico de evoluções, termos assinados e avaliações.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+        >
+          <UserPlus className="w-4 h-4" />
+          Novo Paciente
+        </button>
+      </div>
+
+      {/* Search bar */}
+      <div className="relative max-w-md">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Filtrar por nome, CPF, telefone ou diagnóstico..."
+          className="w-full h-10 pl-10 pr-4 rounded-lg bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-emerald-600"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Patient list */}
+        <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs text-slate-500">
+            <span>Lista de Pacientes</span>
+            <span className="tabular-nums font-medium">{filtered.length} registros</span>
+          </div>
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center">
+              <p className="text-sm text-slate-500">Nenhum paciente encontrado.</p>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Cadastrar primeiro paciente
+              </button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 max-h-[580px] overflow-y-auto">
+              {filtered.map((p) => {
+                const isSelected = selectedPatient?.id === p.id;
+                const countAnamneses = anamneses.filter((a) => a.patientId === p.id).length;
+                const countEvolutions = evolutions.filter((ev) => ev.patientId === p.id).length;
+
+                return (
+                  <li key={p.id}>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedId(p.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(p.id);
+                        }
+                      }}
+                      className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-600 ${
+                        isSelected ? 'bg-emerald-50/80' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p
+                          className={`text-sm font-semibold truncate ${
+                            isSelected ? 'text-emerald-900' : 'text-slate-900'
+                          }`}
+                        >
+                          {p.name}
+                        </p>
+                        <span className="text-xs text-slate-500 shrink-0">{p.insurance}</span>
+                      </div>
+                      <p className="text-xs text-slate-600 truncate mt-1">
+                        {p.diagnosis || 'Sem diagnóstico registrado'}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-1 tabular-nums">
+                        {p.phone || 'Sem telefone'} · Cadastro {p.createdAt}
+                      </p>
+                      <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          {countAnamneses} anamnese{countAnamneses === 1 ? '' : 's'} ·{' '}
+                          {countEvolutions} evoluç{countEvolutions === 1 ? 'ão' : 'ões'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(p.id);
+                            handlePrintSummary(p);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50 text-xs font-medium text-slate-700 hover:text-emerald-900 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                          Imprimir Resumo
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {/* Selected Patient Dossier */}
+        <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-6">
+          {!selectedPatient ? (
+            <div className="py-12 text-center text-sm text-slate-500">
+              Selecione um paciente à esquerda para visualizar o prontuário completo.
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-slate-200">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">{selectedPatient.name}</h2>
+                  <p className="text-sm text-emerald-800 font-medium mt-0.5">
+                    {selectedPatient.diagnosis || 'Avaliação fisioterapêutica inicial'}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1.5 tabular-nums">
+                    CPF: {selectedPatient.cpf || '—'} · Nasc.: {selectedPatient.birthDate || '—'} ·{' '}
+                    {selectedPatient.insurance}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handlePrintSummary(selectedPatient)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-xs font-semibold text-emerald-900 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                    Imprimir Resumo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedPatient)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(selectedPatient.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-red-600 hover:bg-red-50 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Excluir
+                  </button>
+                </div>
+              </div>
+
+              {/* Contact & profile details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span className="block text-xs text-slate-500">Telefone</span>
+                  <span className="text-slate-900 tabular-nums">{selectedPatient.phone || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">E-mail</span>
+                  <span className="text-slate-900">{selectedPatient.email || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Profissão</span>
+                  <span className="text-slate-900">{selectedPatient.profession || '—'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs text-slate-500">Sexo</span>
+                  <span className="text-slate-900">{selectedPatient.gender || '—'}</span>
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="block text-xs text-slate-500">Endereço</span>
+                  <span className="text-slate-900">{selectedPatient.address || '—'}</span>
+                </div>
+              </div>
+
+              {/* Quick clinical actions for this patient */}
+              <div className="pt-4 border-t border-slate-200">
+                <p className="text-xs font-medium text-slate-500 mb-3">Ações Clínicas Rápidas</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenModuleWithPatient('anamnese', selectedPatient.id)}
+                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Abrir Anamnese
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenModuleWithPatient('evolucao', selectedPatient.id)}
+                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <TrendingUp className="w-4 h-4 text-emerald-700" />
+                    Registrar Evolução
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenModuleWithPatient('termos', selectedPatient.id)}
+                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <FileCheck className="w-4 h-4 text-emerald-700" />
+                    Assinar Termo
+                  </button>
+                </div>
+              </div>
+
+              {/* History counters */}
+              <div className="pt-4 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
+                <div>
+                  <span className="block text-lg font-bold text-slate-900">{patientAnamneses.length}</span>
+                  <span className="text-xs text-slate-500">Anamneses</span>
+                </div>
+                <div>
+                  <span className="block text-lg font-bold text-slate-900">{patientEvolutions.length}</span>
+                  <span className="text-xs text-slate-500">Evoluções</span>
+                </div>
+                <div>
+                  <span className="block text-lg font-bold text-slate-900">{patientTerms.length}</span>
+                  <span className="text-xs text-slate-500">Termos assinados</span>
+                </div>
+                <div>
+                  <span className="block text-lg font-bold text-slate-900">{patientNdis.length}</span>
+                  <span className="text-xs text-slate-500">Avaliações NDI</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Add / Edit Patient Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
+          <div className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+              <h2 className="text-base font-semibold text-slate-900">
+                {editingId ? 'Editar Dados do Paciente' : 'Cadastrar Novo Paciente'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Nome Completo *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Ex: Maria Clara Oliveira"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Data de Nascimento
+                  </label>
+                  <input
+                    type="date"
+                    value={form.birthDate}
+                    onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">CPF</label>
+                  <input
+                    type="text"
+                    value={form.cpf}
+                    onChange={(e) => setForm({ ...form, cpf: e.target.value })}
+                    placeholder="000.000.000-00"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Telefone</label>
+                  <input
+                    type="text"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    placeholder="(11) 99999-9999"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">E-mail</label>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="paciente@email.com"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Sexo</label>
+                  <select
+                    value={form.gender}
+                    onChange={(e) => setForm({ ...form, gender: e.target.value })}
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm bg-white focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="Feminino">Feminino</option>
+                    <option value="Masculino">Masculino</option>
+                    <option value="Outro">Outro</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Convênio / Particular
+                  </label>
+                  <input
+                    type="text"
+                    value={form.insurance}
+                    onChange={(e) => setForm({ ...form, insurance: e.target.value })}
+                    placeholder="Particular ou nome do convênio"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Profissão</label>
+                  <input
+                    type="text"
+                    value={form.profession}
+                    onChange={(e) => setForm({ ...form, profession: e.target.value })}
+                    placeholder="Ex: Engenheiro"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Hipótese / Diagnóstico
+                  </label>
+                  <input
+                    type="text"
+                    value={form.diagnosis}
+                    onChange={(e) => setForm({ ...form, diagnosis: e.target.value })}
+                    placeholder="Ex: Lombalgia mecânica"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Endereço</label>
+                  <input
+                    type="text"
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="Rua, número, bairro, cidade"
+                    className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold"
+                >
+                  Salvar Paciente
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,6 @@
+{
+  "name": "FisioNexo — Fisioterapia Ortopédica",
+  "description": "Plataforma clínica completa para fisioterapeutas: protocolos por patologia, conduta clínica, tomada de decisão, prescrição de exercícios, testes especiais, escala NDI, anamnese com assinatura digital, evolução, termos e materiais para pacientes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
