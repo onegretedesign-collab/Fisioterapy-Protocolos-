@@ -53,6 +53,18 @@ function splitLines(text: string): string[] {
     .filter(Boolean);
 }
 
+const SPECIALIZED_PROCEDURE_REGIONS: AnatomicalRegion[] = [
+  'Auriculoterapia',
+  'Ventosaterapia',
+  'Cone Hindu',
+  'Fisioterapia Respiratória',
+  'Reabilitação Vestibular',
+];
+
+const ANATOMICAL_BODY_REGIONS: AnatomicalRegion[] = ANATOMICAL_REGIONS.filter(
+  (reg) => !SPECIALIZED_PROCEDURE_REGIONS.includes(reg)
+);
+
 export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
   patients,
   anamneses,
@@ -159,12 +171,29 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
     [templateRegion]
   );
 
+  const specializedProcedureGroups = useMemo(
+    () =>
+      SPECIALIZED_PROCEDURE_REGIONS.map((procedure) => ({
+        procedure,
+        protocols: PATHOLOGY_PROTOCOLS.filter((p) => p.region === procedure),
+      })).filter((group) => group.protocols.length > 0),
+    []
+  );
+
+  const availableTemplateProtocols = useMemo(
+    () => [
+      ...protocolsForTemplateRegion,
+      ...specializedProcedureGroups.flatMap((g) => g.protocols),
+    ],
+    [protocolsForTemplateRegion, specializedProcedureGroups]
+  );
+
   const selectedTemplateProtocol = useMemo(
     () =>
-      protocolsForTemplateRegion.find((p) => p.id === templateProtocolId) ||
-      protocolsForTemplateRegion[0] ||
+      availableTemplateProtocols.find((p) => p.id === templateProtocolId) ||
+      availableTemplateProtocols[0] ||
       null,
-    [protocolsForTemplateRegion, templateProtocolId]
+    [availableTemplateProtocols, templateProtocolId]
   );
 
   const templatePhaseKeys = useMemo(
@@ -173,13 +202,13 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
   );
 
   useEffect(() => {
-    if (protocolsForTemplateRegion.length > 0) {
-      const stillValid = protocolsForTemplateRegion.some((p) => p.id === templateProtocolId);
+    if (availableTemplateProtocols.length > 0) {
+      const stillValid = availableTemplateProtocols.some((p) => p.id === templateProtocolId);
       if (!stillValid) {
-        setTemplateProtocolId(protocolsForTemplateRegion[0].id);
+        setTemplateProtocolId(availableTemplateProtocols[0].id);
       }
     }
-  }, [protocolsForTemplateRegion, templateProtocolId]);
+  }, [availableTemplateProtocols, templateProtocolId]);
 
   useEffect(() => {
     if (templatePhaseKeys.length > 0 && !templatePhaseKeys.includes(templatePhaseKey)) {
@@ -973,14 +1002,23 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-3">
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Região / Procedimento
+                      Região
                     </label>
                     <select
                       value={templateRegion}
-                      onChange={(e) => setTemplateRegion(e.target.value as AnatomicalRegion)}
+                      onChange={(e) => {
+                        const nextRegion = e.target.value as AnatomicalRegion;
+                        setTemplateRegion(nextRegion);
+                        const firstInRegion = PATHOLOGY_PROTOCOLS.find(
+                          (p) => p.region === nextRegion
+                        );
+                        if (firstInRegion) {
+                          setTemplateProtocolId(firstInRegion.id);
+                        }
+                      }}
                       className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
                     >
-                      {ANATOMICAL_REGIONS.map((reg) => (
+                      {ANATOMICAL_BODY_REGIONS.map((reg) => (
                         <option key={reg} value={reg}>
                           {reg}
                         </option>
@@ -996,10 +1034,21 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
                       onChange={(e) => setTemplateProtocolId(e.target.value)}
                       className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
                     >
-                      {protocolsForTemplateRegion.map((proto) => (
-                        <option key={proto.id} value={proto.id}>
-                          {proto.title}
-                        </option>
+                      <optgroup label={`Região — ${templateRegion}`}>
+                        {protocolsForTemplateRegion.map((proto) => (
+                          <option key={proto.id} value={proto.id}>
+                            {proto.title}
+                          </option>
+                        ))}
+                      </optgroup>
+                      {specializedProcedureGroups.map((group) => (
+                        <optgroup key={group.procedure} label={group.procedure}>
+                          {group.protocols.map((proto) => (
+                            <option key={proto.id} value={proto.id}>
+                              {proto.title}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </div>
