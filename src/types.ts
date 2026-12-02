@@ -192,9 +192,27 @@ export interface ProfessionalProfile {
   phone: string;
 }
 
+export interface PatientProtocolRecord {
+  id: string;
+  patientId: string;
+  date: string;
+  sessionNumber: number;
+  sourceProtocolId?: string;
+  protocolName: string;
+  region: string;
+  phaseLabel: string;
+  objectives: string;
+  resources: string;
+  kinesiotherapy: string;
+  precautions: string;
+  progressionCriteria: string;
+  sessionNotes: string;
+}
+
 export interface PatientSummaryPrintData {
   patient: Patient;
   anamneses: AnamnesisRecord[];
+  protocols?: PatientProtocolRecord[];
   evolutions: EvolutionRecord[];
   ndiResults?: NdiResultRecord[];
   termsCount?: number;

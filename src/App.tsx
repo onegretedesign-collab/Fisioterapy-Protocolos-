@@ -16,11 +16,12 @@ import {
   NavSection,
   NdiResultRecord,
   Patient,
+  PatientProtocolRecord,
   PrintableDocument,
   ProfessionalProfile,
   SignedTermRecord,
 } from './types';
-import { AnamnesisView } from './views/AnamnesisView';
+import { AnamnesisTabKey, AnamnesisView } from './views/AnamnesisView';
 import { ClinicalConductView } from './views/ClinicalConductView';
 import { ClinicalDecisionView } from './views/ClinicalDecisionView';
 import { EvolutionView } from './views/EvolutionView';
@@ -120,6 +121,9 @@ export default function App() {
   const [anamneses, setAnamneses] = useState<AnamnesisRecord[]>(() =>
     loadStorage('fisioterapy_anamneses', loadStorage('fisionexo_anamneses', []))
   );
+  const [patientProtocols, setPatientProtocols] = useState<PatientProtocolRecord[]>(() =>
+    loadStorage('fisioterapy_patient_protocols', [])
+  );
   const [evolutions, setEvolutions] = useState<EvolutionRecord[]>(() =>
     loadStorage('fisioterapy_evolutions', loadStorage('fisionexo_evolutions', INITIAL_EVOLUTIONS))
   );
@@ -137,6 +141,9 @@ export default function App() {
   const [highlightedExerciseId, setHighlightedExerciseId] = useState<string | null>(null);
   const [highlightedTestId, setHighlightedTestId] = useState<string | null>(null);
   const [preselectedPatientId, setPreselectedPatientId] = useState<string | null>(null);
+  const [preselectedAnamnesisTab, setPreselectedAnamnesisTab] = useState<AnamnesisTabKey | null>(
+    null
+  );
 
   // Modals & Toast
   const [printDocument, setPrintDocument] = useState<PrintableDocument | null>(null);
@@ -155,6 +162,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('fisioterapy_anamneses', JSON.stringify(anamneses));
   }, [anamneses]);
+
+  useEffect(() => {
+    localStorage.setItem('fisioterapy_patient_protocols', JSON.stringify(patientProtocols));
+  }, [patientProtocols]);
 
   useEffect(() => {
     localStorage.setItem('fisioterapy_evolutions', JSON.stringify(evolutions));
@@ -194,6 +205,19 @@ export default function App() {
     setAnamneses((prev) => [record, ...prev]);
   };
 
+  const handleSavePatientProtocol = (record: PatientProtocolRecord) => {
+    setPatientProtocols((prev) => {
+      const exists = prev.some((r) => r.id === record.id);
+      if (exists) return prev.map((r) => (r.id === record.id ? record : r));
+      return [record, ...prev];
+    });
+  };
+
+  const handleDeletePatientProtocol = (id: string) => {
+    setPatientProtocols((prev) => prev.filter((r) => r.id !== id));
+    notify('Relatório de protocolo removido.');
+  };
+
   const handleAddEvolution = (record: EvolutionRecord) => {
     setEvolutions((prev) => [...prev, record]);
   };
@@ -217,8 +241,13 @@ export default function App() {
     setActiveSection('protocolos');
   };
 
-  const handleOpenModuleWithPatient = (section: NavSection, patientId: string) => {
+  const handleOpenModuleWithPatient = (
+    section: NavSection,
+    patientId: string,
+    anamnesisTab?: AnamnesisTabKey
+  ) => {
     setPreselectedPatientId(patientId);
+    setPreselectedAnamnesisTab(anamnesisTab ?? null);
     setActiveSection(section);
   };
 
@@ -260,6 +289,7 @@ export default function App() {
         <Sidebar
           activeSection={activeSection}
           onSelect={(sec) => {
+            setPreselectedAnamnesisTab(null);
             setActiveSection(sec);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
@@ -293,11 +323,13 @@ export default function App() {
             <PatientsView
               patients={patients}
               anamneses={anamneses}
+              patientProtocols={patientProtocols}
               evolutions={evolutions}
               terms={terms}
               ndiResults={ndiResults}
               onSavePatient={handleSavePatient}
               onDeletePatient={handleDeletePatient}
+              onDeletePatientProtocol={handleDeletePatientProtocol}
               onOpenModuleWithPatient={handleOpenModuleWithPatient}
               onPrintDocument={setPrintDocument}
               onNotify={notify}
@@ -358,9 +390,13 @@ export default function App() {
             <AnamnesisView
               patients={patients}
               anamneses={anamneses}
+              patientProtocols={patientProtocols}
               preselectedPatientId={preselectedPatientId}
+              initialTab={preselectedAnamnesisTab}
               onSaveAnamnesis={handleSaveAnamnesis}
               onSavePatient={handleSavePatient}
+              onSavePatientProtocol={handleSavePatientProtocol}
+              onDeletePatientProtocol={handleDeletePatientProtocol}
               onPrintDocument={setPrintDocument}
               onNotify={notify}
             />
@@ -409,6 +445,7 @@ export default function App() {
         documentData={printDocument}
         professional={professional}
         onClose={() => setPrintDocument(null)}
+        onNotify={notify}
       />
 
       {/* Professional Profile Modal */}

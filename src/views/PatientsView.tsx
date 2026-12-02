@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   FileCheck,
+  FileDown,
   FileText,
   Pencil,
   Plus,
@@ -17,21 +21,43 @@ import {
   NavSection,
   NdiResultRecord,
   Patient,
+  PatientProtocolRecord,
   PrintableDocument,
   SignedTermRecord,
 } from '../types';
+import { AnamnesisTabKey } from './AnamnesisView';
 
 interface PatientsViewProps {
   patients: Patient[];
   anamneses: AnamnesisRecord[];
+  patientProtocols: PatientProtocolRecord[];
   evolutions: EvolutionRecord[];
   terms: SignedTermRecord[];
   ndiResults: NdiResultRecord[];
   onSavePatient: (patient: Patient) => void;
   onDeletePatient: (id: string) => void;
-  onOpenModuleWithPatient: (section: NavSection, patientId: string) => void;
+  onDeletePatientProtocol: (id: string) => void;
+  onOpenModuleWithPatient: (
+    section: NavSection,
+    patientId: string,
+    anamnesisTab?: AnamnesisTabKey
+  ) => void;
   onPrintDocument: (doc: PrintableDocument) => void;
   onNotify: (msg: string) => void;
+}
+
+function formatDateBr(value?: string): string {
+  if (!value) return '—';
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  return value;
+}
+
+function splitLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+    .filter(Boolean);
 }
 
 const EMPTY_FORM: Omit<Patient, 'id' | 'createdAt'> = {
@@ -50,17 +76,20 @@ const EMPTY_FORM: Omit<Patient, 'id' | 'createdAt'> = {
 export const PatientsView: React.FC<PatientsViewProps> = ({
   patients,
   anamneses,
+  patientProtocols,
   evolutions,
   terms,
   ndiResults,
   onSavePatient,
   onDeletePatient,
+  onDeletePatientProtocol,
   onOpenModuleWithPatient,
   onPrintDocument,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(patients[0]?.id ?? null);
+  const [expandedProtocolId, setExpandedProtocolId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Omit<Patient, 'id' | 'createdAt'>>(EMPTY_FORM);
@@ -134,6 +163,9 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
     const pAnamneses = anamneses
       .filter((a) => a.patientId === patient.id)
       .sort((a, b) => b.date.localeCompare(a.date));
+    const pProtocols = patientProtocols
+      .filter((pr) => pr.patientId === patient.id)
+      .sort((a, b) => a.sessionNumber - b.sessionNumber || a.date.localeCompare(b.date));
     const pEvolutions = evolutions
       .filter((ev) => ev.patientId === patient.id)
       .sort((a, b) => a.sessionNumber - b.sessionNumber || a.date.localeCompare(b.date));
@@ -143,7 +175,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
 
     onPrintDocument({
       title: 'Resumo Clínico Consolidado do Paciente',
-      subtitle: `${patient.diagnosis || 'Acompanhamento Fisioterapêutico'} · ${pAnamneses.length} anamnese(s) · ${pEvolutions.length} evolução(ões)`,
+      subtitle: `${patient.diagnosis || 'Acompanhamento Fisioterapêutico'} · ${pAnamneses.length} anamnese(s) · ${pProtocols.length} protocolo(s) · ${pEvolutions.length} evolução(ões)`,
       patientName: patient.name,
       patientCpf: patient.cpf,
       date: new Date().toLocaleDateString('pt-BR'),
@@ -153,6 +185,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
       patientSummary: {
         patient,
         anamneses: pAnamneses,
+        protocols: pProtocols,
         evolutions: pEvolutions,
         ndiResults: pNdis,
         termsCount: pTermsCount,
@@ -160,8 +193,77 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
     });
   };
 
+  const handlePrintProtocolReport = (patient: Patient, rec: PatientProtocolRecord) => {
+    const sections: { heading: string; items?: string[]; text?: string }[] = [];
+    const objLines = splitLines(rec.objectives);
+    const resLines = splitLines(rec.resources);
+    const kinLines = splitLines(rec.kinesiotherapy);
+    const preLines = splitLines(rec.precautions);
+    const progLines = splitLines(rec.progressionCriteria);
+
+    if (objLines.length > 0) sections.push({ heading: 'Objetivos do Atendimento', items: objLines });
+    if (resLines.length > 0)
+      sections.push({ heading: 'Analgesia e Recursos Terapêuticos', items: resLines });
+    if (kinLines.length > 0)
+      sections.push({ heading: 'Cinesioterapia, Exercícios e Técnicas', items: kinLines });
+    if (preLines.length > 0)
+      sections.push({ heading: 'Precauções e Contraindicações', items: preLines });
+    if (progLines.length > 0)
+      sections.push({ heading: 'Critérios de Progressão', items: progLines });
+    if (rec.sessionNotes.trim())
+      sections.push({
+        heading: 'Adaptações e Observações do Atendimento',
+        text: rec.sessionNotes.trim(),
+      });
+
+    onPrintDocument({
+      title: `Relatório de Protocolo — ${rec.protocolName}`,
+      subtitle: `Atendimento #${rec.sessionNumber} · ${formatDateBr(rec.date)} · ${rec.region} · ${rec.phaseLabel}`,
+      patientName: patient.name,
+      patientCpf: patient.cpf,
+      date: new Date().toLocaleDateString('pt-BR'),
+      sections:
+        sections.length > 0
+          ? sections
+          : [{ heading: 'Conduta', text: 'Nenhum detalhe clínico registrado.' }],
+    });
+  };
+
+  const handlePrintAllPatientProtocols = (patient: Patient, records: PatientProtocolRecord[]) => {
+    const ordered = [...records].sort(
+      (a, b) => a.sessionNumber - b.sessionNumber || a.date.localeCompare(b.date)
+    );
+    onPrintDocument({
+      title: 'Relatório Consolidado de Protocolos por Atendimento',
+      subtitle: `${ordered.length} atendimento(s) registrado(s) · ${patient.diagnosis || 'Acompanhamento Fisioterapêutico'}`,
+      patientName: patient.name,
+      patientCpf: patient.cpf,
+      date: new Date().toLocaleDateString('pt-BR'),
+      sections: ordered.map((rec) => {
+        const items: string[] = [];
+        if (rec.objectives) items.push(`Objetivos: ${splitLines(rec.objectives).join('; ')}`);
+        if (rec.resources) items.push(`Recursos/Analgesia: ${splitLines(rec.resources).join('; ')}`);
+        if (rec.kinesiotherapy)
+          items.push(`Cinesioterapia/Técnicas: ${splitLines(rec.kinesiotherapy).join('; ')}`);
+        if (rec.precautions) items.push(`Precauções: ${splitLines(rec.precautions).join('; ')}`);
+        if (rec.progressionCriteria)
+          items.push(`Progressão: ${splitLines(rec.progressionCriteria).join('; ')}`);
+        if (rec.sessionNotes) items.push(`Observações: ${rec.sessionNotes}`);
+        return {
+          heading: `Sessão #${rec.sessionNumber} (${formatDateBr(rec.date)}) — ${rec.protocolName} · ${rec.region} · ${rec.phaseLabel}`,
+          items: items.length > 0 ? items : ['Sem detalhes registrados.'],
+        };
+      }),
+    });
+  };
+
   const patientAnamneses = selectedPatient
     ? anamneses.filter((a) => a.patientId === selectedPatient.id)
+    : [];
+  const patientProtocolRecords = selectedPatient
+    ? patientProtocols
+        .filter((pr) => pr.patientId === selectedPatient.id)
+        .sort((a, b) => b.sessionNumber - a.sessionNumber || b.date.localeCompare(a.date))
     : [];
   const patientEvolutions = selectedPatient
     ? evolutions.filter((ev) => ev.patientId === selectedPatient.id)
@@ -228,6 +330,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
               {filtered.map((p) => {
                 const isSelected = selectedPatient?.id === p.id;
                 const countAnamneses = anamneses.filter((a) => a.patientId === p.id).length;
+                const countProtocols = patientProtocols.filter((pr) => pr.patientId === p.id).length;
                 const countEvolutions = evolutions.filter((ev) => ev.patientId === p.id).length;
 
                 return (
@@ -263,9 +366,8 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
                         {p.phone || 'Sem telefone'} · Cadastro {p.createdAt}
                       </p>
                       <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          {countAnamneses} anamnese{countAnamneses === 1 ? '' : 's'} ·{' '}
-                          {countEvolutions} evoluç{countEvolutions === 1 ? 'ão' : 'ões'}
+                        <span className="text-xs text-slate-500 tabular-nums truncate">
+                          {countAnamneses} anam. · {countProtocols} prot. · {countEvolutions} evol.
                         </span>
                         <button
                           type="button"
@@ -362,39 +464,53 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
               {/* Quick clinical actions for this patient */}
               <div className="pt-4 border-t border-slate-200">
                 <p className="text-xs font-medium text-slate-500 mb-3">Ações Clínicas Rápidas</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => onOpenModuleWithPatient('anamnese', selectedPatient.id)}
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                    onClick={() => onOpenModuleWithPatient('anamnese', selectedPatient.id, 'dados')}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
                   >
-                    <FileText className="w-4 h-4" />
-                    Abrir Anamnese
+                    <FileText className="w-4 h-4 shrink-0" />
+                    Anamnese
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenModuleWithPatient('anamnese', selectedPatient.id, 'protocolo')}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-emerald-900 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <ClipboardList className="w-4 h-4 text-emerald-700 shrink-0" />
+                    Protocolo Clínico
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenModuleWithPatient('evolucao', selectedPatient.id)}
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
                   >
-                    <TrendingUp className="w-4 h-4 text-emerald-700" />
-                    Registrar Evolução
+                    <TrendingUp className="w-4 h-4 text-emerald-700 shrink-0" />
+                    Evolução
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenModuleWithPatient('termos', selectedPatient.id)}
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors whitespace-nowrap"
                   >
-                    <FileCheck className="w-4 h-4 text-emerald-700" />
+                    <FileCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                     Assinar Termo
                   </button>
                 </div>
               </div>
 
               {/* History counters */}
-              <div className="pt-4 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-4 tabular-nums">
+              <div className="pt-4 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-5 gap-4 tabular-nums">
                 <div>
                   <span className="block text-lg font-bold text-slate-900">{patientAnamneses.length}</span>
                   <span className="text-xs text-slate-500">Anamneses</span>
+                </div>
+                <div>
+                  <span className="block text-lg font-bold text-slate-900">
+                    {patientProtocolRecords.length}
+                  </span>
+                  <span className="text-xs text-slate-500">Protocolos</span>
                 </div>
                 <div>
                   <span className="block text-lg font-bold text-slate-900">{patientEvolutions.length}</span>
@@ -402,12 +518,149 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
                 </div>
                 <div>
                   <span className="block text-lg font-bold text-slate-900">{patientTerms.length}</span>
-                  <span className="text-xs text-slate-500">Termos assinados</span>
+                  <span className="text-xs text-slate-500">Termos</span>
                 </div>
                 <div>
                   <span className="block text-lg font-bold text-slate-900">{patientNdis.length}</span>
-                  <span className="text-xs text-slate-500">Avaliações NDI</span>
+                  <span className="text-xs text-slate-500">Escala NDI</span>
                 </div>
+              </div>
+
+              {/* Per-patient Protocol Reports */}
+              <div className="pt-5 border-t border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Relatórios de Protocolos por Atendimento
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Histórico completo dos protocolos aplicados e adaptados a cada sessão deste paciente.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {patientProtocolRecords.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePrintAllPatientProtocols(selectedPatient, patientProtocolRecords)
+                        }
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                      >
+                        <FileDown className="w-3.5 h-3.5 text-emerald-700" />
+                        PDF Geral
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenModuleWithPatient('anamnese', selectedPatient.id, 'protocolo')
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-xs font-semibold text-emerald-900 transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-emerald-700" />
+                      Novo Protocolo
+                    </button>
+                  </div>
+                </div>
+
+                {patientProtocolRecords.length === 0 ? (
+                  <div className="p-5 rounded-lg border border-dashed border-slate-200 text-center">
+                    <p className="text-xs text-slate-500">
+                      Nenhum protocolo de atendimento registrado para este paciente ainda.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenModuleWithPatient('anamnese', selectedPatient.id, 'protocolo')
+                      }
+                      className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar protocolo na aba Protocolo Clínico
+                    </button>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 overflow-hidden">
+                    {patientProtocolRecords.map((rec) => {
+                      const isExpanded = expandedProtocolId === rec.id;
+                      const detailFields: [string, string][] = [
+                        ['Objetivos', rec.objectives],
+                        ['Analgesia e Recursos', rec.resources],
+                        ['Cinesioterapia e Técnicas', rec.kinesiotherapy],
+                        ['Precauções', rec.precautions],
+                        ['Critérios de Progressão', rec.progressionCriteria],
+                        ['Observações do Atendimento', rec.sessionNotes],
+                      ].filter(([, val]) => Boolean(val && val.trim())) as [string, string][];
+
+                      return (
+                        <div key={rec.id} className="bg-white">
+                          <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedProtocolId(isExpanded ? null : rec.id)
+                              }
+                              className="flex-1 text-left flex items-start gap-2 min-w-0"
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                  Sessão #{rec.sessionNumber} — {rec.protocolName}
+                                </p>
+                                <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+                                  {formatDateBr(rec.date)} · {rec.region} · {rec.phaseLabel}
+                                </p>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handlePrintProtocolReport(selectedPatient, rec)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                                PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeletePatientProtocol(rec.id)}
+                                aria-label={`Excluir relatório da sessão ${rec.sessionNumber}`}
+                                className="p-1.5 rounded-md border border-slate-200 text-red-600 hover:bg-red-50 transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                              {detailFields.length === 0 ? (
+                                <p className="text-slate-500 italic sm:col-span-2">
+                                  Sem detalhes adicionais preenchidos.
+                                </p>
+                              ) : (
+                                detailFields.map(([label, val]) => (
+                                  <div key={label}>
+                                    <span className="block font-semibold text-slate-600 mb-0.5">
+                                      {label}
+                                    </span>
+                                    <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                                      {val}
+                                    </p>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
