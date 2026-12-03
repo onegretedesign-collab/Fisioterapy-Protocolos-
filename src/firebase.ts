@@ -1,12 +1,83 @@
 import { initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  Auth,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  setPersistence,
+} from 'firebase/auth';
+import {
+  doc,
+  enableNetwork,
+  Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+export const PREFERRED_GOOGLE_EMAIL = 'onegretedesign@gmail.com';
+
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+function createPersistentFirestore(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+function createPersistentAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const db = createPersistentFirestore();
+export const auth = createPersistentAuth();
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  login_hint: PREFERRED_GOOGLE_EMAIL,
+});
+
+export async function ensureAuthPersistence(): Promise<void> {
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, browserLocalPersistence);
+    } catch {
+      // Fall back to SDK default persistence if storage APIs are restricted
+    }
+  }
+}
+
+export async function reconnectFirestoreNetwork(): Promise<void> {
+  try {
+    await enableNetwork(db);
+  } catch {
+    // Ignore transient network errors; Firestore SDK will retry automatically
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',

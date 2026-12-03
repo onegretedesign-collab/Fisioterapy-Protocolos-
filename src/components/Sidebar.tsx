@@ -12,7 +12,6 @@ import {
   FileText,
   Home,
   Lock,
-  LogOut,
   Share2,
   SlidersHorizontal,
   Stethoscope,
@@ -33,9 +32,9 @@ interface SidebarProps {
   patientCount: number;
   patientAccessUnlocked: boolean;
   cloudUserEmail: string | null;
+  cloudAuthReady: boolean;
   cloudConnecting: boolean;
   onConnectCloud: () => void;
-  onDisconnectCloud: () => void;
 }
 
 const MAIN_MENU: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -70,9 +69,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   patientCount,
   patientAccessUnlocked,
   cloudUserEmail,
+  cloudAuthReady,
   cloudConnecting,
   onConnectCloud,
-  onDisconnectCloud,
 }) => {
   const handleNavClick = (id: NavSection) => {
     onSelect(id);
@@ -202,35 +201,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Cloud Database Sync & Professional footer */}
       <div className="p-3 border-t border-slate-800/80 space-y-2">
-        {cloudUserEmail ? (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-800/70 border border-slate-700/80">
-            <div className="flex items-center gap-2 min-w-0">
-              <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-emerald-300 leading-tight">
-                  Banco na Nuvem Ativo
-                </p>
-                <p className="text-[11px] text-slate-400 truncate">{cloudUserEmail}</p>
-              </div>
+        {!cloudAuthReady ? (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-800/70 border border-slate-700/80">
+            <Cloud className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-slate-200 leading-tight">
+                Restaurando conexão...
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">Conta Google vinculada</p>
             </div>
-            <button
-              type="button"
-              onClick={onDisconnectCloud}
-              title="Desconectar conta na nuvem"
-              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-700/80 shrink-0 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+          </div>
+        ) : cloudUserEmail ? (
+          <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-emerald-950/50 border border-emerald-700/50">
+            <div className="relative shrink-0">
+              <Cloud className="w-4 h-4 text-emerald-400" />
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#111827]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-emerald-300 leading-tight">
+                Banco Sempre Conectado
+              </p>
+              <p className="text-[11px] text-slate-300 truncate">{cloudUserEmail}</p>
+            </div>
           </div>
         ) : (
           <button
             type="button"
             onClick={onConnectCloud}
             disabled={cloudConnecting}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-emerald-300 disabled:opacity-60 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 border border-emerald-600 text-xs font-semibold text-white disabled:opacity-60 transition-colors cursor-pointer"
           >
             <CloudOff className="w-3.5 h-3.5 shrink-0" />
-            <span>{cloudConnecting ? 'Conectando...' : 'Conectar Banco na Nuvem'}</span>
+            <span>{cloudConnecting ? 'Conectando...' : 'Conectar Conta Google'}</span>
           </button>
         )}
 

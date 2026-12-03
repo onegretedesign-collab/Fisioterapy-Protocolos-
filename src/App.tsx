@@ -4,11 +4,10 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, User } from 'firebase/auth';
 import {
   CheckCircle2,
   Cloud,
-  CloudOff,
   Database,
   Download,
   Upload,
@@ -19,7 +18,12 @@ import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { Sidebar } from './components/Sidebar';
 import { SearchJumpResult, TopBar } from './components/TopBar';
 import { INITIAL_PATIENTS } from './data/clinicalData';
-import { auth, googleProvider } from './firebase';
+import {
+  auth,
+  ensureAuthPersistence,
+  googleProvider,
+  reconnectFirestoreNetwork,
+} from './firebase';
 import {
   deleteAnamnesisDoc,
   deleteEvolutionDoc,
@@ -482,14 +486,63 @@ export default function App() {
     ndiResults,
   ]);
 
-  // Firebase Auth listener
+  // Firebase Auth persistent session listener (restores Google connection automatically on every visit)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCloudUser(user);
-      setCloudAuthReady(true);
-    });
-    return () => unsubscribe();
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+
+    const initAuth = async () => {
+      await ensureAuthPersistence();
+      if (!active) return;
+      unsubscribe = onAuthStateChanged(auth, (user) => {
+        setCloudUser(user);
+        setCloudAuthReady(true);
+        if (user?.email) {
+          try {
+            localStorage.setItem('fisioterapy_linked_google_email', user.email);
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
+      });
+    };
+
+    void initAuth();
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
+
+  // Keep Google Firebase session and Firestore network alive continuously (even after idle/sleep/offline)
+  useEffect(() => {
+    if (!cloudUser) return;
+
+    const keepConnectionAlive = () => {
+      void reconnectFirestoreNetwork();
+      void cloudUser.getIdToken(true).catch(() => {
+        // SDK automatically retries token refresh on next network event
+      });
+    };
+
+    const intervalId = window.setInterval(keepConnectionAlive, 40 * 60 * 1000);
+    const handleOnline = () => keepConnectionAlive();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        keepConnectionAlive();
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [cloudUser]);
 
   // Firestore real-time synchronization when authenticated with verified Google account
   useEffect(() => {
@@ -500,6 +553,7 @@ export default function App() {
 
     const initCloud = async () => {
       try {
+        await reconnectFirestoreNetwork();
         const migrated = await migrateLocalDataToCloudIfEmpty(
           cloudUser.uid,
           latestLocalRef.current
@@ -545,21 +599,21 @@ export default function App() {
   const handleConnectCloud = async () => {
     setCloudConnecting(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-      notify('Banco de dados Firebase conectado com sucesso.');
+      await ensureAuthPersistence();
+      const result = await signInWithPopup(auth, googleProvider);
+      await reconnectFirestoreNetwork();
+      if (result.user?.email) {
+        try {
+          localStorage.setItem('fisioterapy_linked_google_email', result.user.email);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      notify('Conta Google conectada permanentemente ao banco de dados.');
     } catch {
       notify('Login na nuvem cancelado ou bloqueado pelo navegador.');
     } finally {
       setCloudConnecting(false);
-    }
-  };
-
-  const handleDisconnectCloud = async () => {
-    try {
-      await signOut(auth);
-      notify('Conta do banco de dados desconectada.');
-    } catch {
-      notify('Erro ao desconectar conta.');
     }
   };
 
@@ -887,9 +941,9 @@ export default function App() {
           patientCount={patients.length}
           patientAccessUnlocked={patientAccessUnlocked}
           cloudUserEmail={cloudUser?.email ?? null}
+          cloudAuthReady={cloudAuthReady}
           cloudConnecting={cloudConnecting}
           onConnectCloud={handleConnectCloud}
-          onDisconnectCloud={handleDisconnectCloud}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -969,7 +1023,12 @@ export default function App() {
                         <Upload className="w-3.5 h-3.5 text-emerald-700" />
                         Restaurar Backup
                       </button>
-                      {!cloudUser ? (
+                      {!cloudAuthReady ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                          <Cloud className="w-3.5 h-3.5 text-emerald-700 animate-pulse" />
+                          Restaurando Google...
+                        </span>
+                      ) : !cloudUser ? (
                         <button
                           type="button"
                           onClick={handleConnectCloud}
@@ -977,12 +1036,12 @@ export default function App() {
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
                         >
                           <Cloud className="w-3.5 h-3.5" />
-                          {cloudConnecting ? 'Conectando...' : 'Sincronizar Nuvem Google'}
+                          {cloudConnecting ? 'Conectando...' : 'Conectar Conta Google'}
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 whitespace-nowrap">
                           <Cloud className="w-3.5 h-3.5 text-emerald-700" />
-                          Nuvem Conectada
+                          Sempre Conectado ({cloudUser.email})
                         </span>
                       )}
                     </div>
