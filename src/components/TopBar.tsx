@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, Menu, Search, X } from 'lucide-react';
+import { ArrowRight, Lock, Menu, Search, Unlock, X } from 'lucide-react';
 import {
   EXERCISES_LIBRARY,
   PATHOLOGY_PROTOCOLS,
@@ -20,6 +20,9 @@ export interface SearchJumpResult {
 interface TopBarProps {
   activeSection: NavSection;
   patients: Patient[];
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
+  onLockPatients: () => void;
   onOpenMobileMenu: () => void;
   onJumpToResult: (result: SearchJumpResult) => void;
 }
@@ -44,6 +47,9 @@ const SECTION_TITLES: Record<NavSection, string> = {
 export const TopBar: React.FC<TopBarProps> = ({
   activeSection,
   patients,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
+  onLockPatients,
   onOpenMobileMenu,
   onJumpToResult,
 }) => {
@@ -116,17 +122,19 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     }
 
-    for (const pat of patients) {
-      if (
-        pat.name.toLowerCase().includes(q) ||
-        pat.diagnosis.toLowerCase().includes(q)
-      ) {
-        list.push({
-          id: pat.id,
-          title: pat.name,
-          category: `Paciente · ${pat.diagnosis || 'Cadastrado'}`,
-          section: 'pacientes',
-        });
+    if (patientAccessUnlocked) {
+      for (const pat of patients) {
+        if (
+          pat.name.toLowerCase().includes(q) ||
+          pat.diagnosis.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: pat.id,
+            title: pat.name,
+            category: `Paciente · ${pat.diagnosis || 'Cadastrado'}`,
+            section: 'pacientes',
+          });
+        }
       }
     }
 
@@ -142,7 +150,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
 
     return list.slice(0, 10);
-  }, [query, patients]);
+  }, [query, patients, patientAccessUnlocked]);
 
   const handleSelect = (item: SearchJumpResult) => {
     onJumpToResult(item);
@@ -167,66 +175,94 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
-        {/* Global live search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-emerald-200/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onFocus={() => setOpen(true)}
-            onBlur={() => setTimeout(() => setOpen(false), 180)}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOpen(true);
-            }}
-            placeholder="Buscar protocolos, exercícios, guias, pacientes..."
-            className="w-full h-10 pl-10 pr-9 rounded-lg bg-white/12 border border-white/20 text-sm text-white placeholder:text-emerald-100/70 focus:outline-none focus:bg-white/18 focus:border-white/40 transition-colors"
-          />
-          {query && (
+        {/* Global live search + Patient lock toggle */}
+        <div className="flex items-center gap-2.5 flex-1 justify-end min-w-0">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-emerald-200/80 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onFocus={() => setOpen(true)}
+              onBlur={() => setTimeout(() => setOpen(false), 180)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setOpen(true);
+              }}
+              placeholder={
+                patientAccessUnlocked
+                  ? 'Buscar protocolos, exercícios, guias, pacientes...'
+                  : 'Buscar protocolos, exercícios, guias...'
+              }
+              className="w-full h-10 pl-10 pr-9 rounded-lg bg-white/12 border border-white/20 text-sm text-white placeholder:text-emerald-100/70 focus:outline-none focus:bg-white/18 focus:border-white/40 transition-colors"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-emerald-100/80 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {open && query.trim().length > 0 && (
+              <div className="absolute left-0 right-0 top-12 bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50">
+                {results.length === 0 ? (
+                  <div className="px-4 py-5 text-sm text-slate-500 text-center">
+                    Nenhum resultado encontrado para &ldquo;{query}&rdquo;.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                    {results.map((item) => (
+                      <li key={`${item.section}-${item.id}`}>
+                        <button
+                          type="button"
+                          onMouseDown={() => handleSelect(item)}
+                          className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-emerald-50/70 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 truncate">
+                              {item.title}
+                            </p>
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {item.category}
+                            </p>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-emerald-700 shrink-0" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {patientAccessUnlocked ? (
             <button
               type="button"
-              onClick={() => {
-                setQuery('');
-                inputRef.current?.focus();
-              }}
-              aria-label="Limpar busca"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-emerald-100/80 hover:text-white"
+              onClick={onLockPatients}
+              title="Bloquear acesso aos dados dos pacientes"
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-medium text-emerald-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <Unlock className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Bloquear Pacientes</span>
             </button>
-          )}
-
-          {open && query.trim().length > 0 && (
-            <div className="absolute left-0 right-0 top-12 bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xl overflow-hidden z-50">
-              {results.length === 0 ? (
-                <div className="px-4 py-5 text-sm text-slate-500 text-center">
-                  Nenhum resultado encontrado para &ldquo;{query}&rdquo;.
-                </div>
-              ) : (
-                <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                  {results.map((item) => (
-                    <li key={`${item.section}-${item.id}`}>
-                      <button
-                        type="button"
-                        onMouseDown={() => handleSelect(item)}
-                        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-emerald-50/70 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 truncate">
-                            {item.title}
-                          </p>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">
-                            {item.category}
-                          </p>
-                        </div>
-                        <ArrowRight className="w-4 h-4 text-emerald-700 shrink-0" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onRequestUnlockPatients}
+              title="Desbloquear acesso aos dados dos pacientes"
+              className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Desbloquear</span>
+            </button>
           )}
         </div>
       </div>

@@ -7,6 +7,8 @@ import {
   Compass,
   Dumbbell,
   FileText,
+  KeyRound,
+  Lock,
   Stethoscope,
   TrendingUp,
   Users,
@@ -18,6 +20,8 @@ interface HomeViewProps {
   patients: Patient[];
   evolutionCount: number;
   anamnesisCount: number;
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
   onNavigate: (section: NavSection) => void;
   onJumpToRegion: (region: AnatomicalRegion) => void;
 }
@@ -82,6 +86,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   patients,
   evolutionCount,
   anamnesisCount,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
   onNavigate,
   onJumpToRegion,
 }) => {
@@ -99,7 +105,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
         <div className="flex items-center gap-6 text-sm text-slate-600 shrink-0 tabular-nums">
           <div>
-            <span className="block text-xl font-bold text-slate-900">{patients.length}</span>
+            <span className="block text-xl font-bold text-slate-900">
+              {patientAccessUnlocked ? patients.length : '••'}
+            </span>
             <span className="text-xs text-slate-500">Pacientes ativos</span>
           </div>
           <div className="h-8 w-px bg-slate-200" aria-hidden="true" />
@@ -198,7 +206,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Ver todos
             </button>
           </div>
-          {patients.length === 0 ? (
+          {!patientAccessUnlocked ? (
+            <div className="py-6 px-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4 text-emerald-800" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Nomes e dados de pacientes protegidos por senha
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Informe o login e a senha de acesso para visualizar os pacientes recentes e seus prontuários.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onRequestUnlockPatients}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Desbloquear Pacientes
+              </button>
+            </div>
+          ) : patients.length === 0 ? (
             <p className="text-sm text-slate-500 py-4">
               Nenhum paciente cadastrado ainda. Cadastre seu primeiro paciente para iniciar prontuários e evoluções.
             </p>
@@ -247,11 +279,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="mt-4 space-y-2.5 text-sm">
               <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
                 <span className="text-slate-600">Anamneses salvas</span>
-                <span className="font-semibold text-slate-900 tabular-nums">{anamnesisCount}</span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {patientAccessUnlocked ? anamnesisCount : '••'}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1.5 border-b border-slate-100">
                 <span className="text-slate-600">Evoluções registradas</span>
-                <span className="font-semibold text-slate-900 tabular-nums">{evolutionCount}</span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {patientAccessUnlocked ? evolutionCount : '••'}
+                </span>
               </div>
             </div>
           </div>

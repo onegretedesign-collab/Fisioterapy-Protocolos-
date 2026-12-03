@@ -1,0 +1,558 @@
+{
+  "entities": {
+    "ClinicProfile": {
+      "title": "ClinicProfile",
+      "description": "Professional and clinic profile owning a private clinical workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "crefito": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "clinicName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "crefito", "specialty", "clinicName", "phone", "createdAt", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Registered physiotherapy patient record containing protected personal and diagnostic data.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "birthDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "cpf": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "profession": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "gender": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "insurance": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "diagnosis": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "registeredDate": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "birthDate",
+        "cpf",
+        "phone",
+        "email",
+        "profession",
+        "gender",
+        "address",
+        "insurance",
+        "diagnosis",
+        "registeredDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnamnesisRecord": {
+      "title": "AnamnesisRecord",
+      "description": "Physiotherapy anamnesis and physical evaluation linked to a patient.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "chiefComplaint": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "hma": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "pastHistory": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "medications": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "painEva": {
+          "type": "number"
+        },
+        "inspection": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "palpation": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "rom": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "muscleStrength": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "specialTests": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "functionalAssessment": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "treatmentGoals": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "physioDiagnosis": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "signatureDataUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patientId",
+        "date",
+        "chiefComplaint",
+        "hma",
+        "pastHistory",
+        "medications",
+        "painEva",
+        "inspection",
+        "palpation",
+        "rom",
+        "muscleStrength",
+        "specialTests",
+        "functionalAssessment",
+        "treatmentGoals",
+        "physioDiagnosis",
+        "signatureDataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PatientProtocolRecord": {
+      "title": "PatientProtocolRecord",
+      "description": "Customized session-by-session clinical protocol linked to a patient.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sessionNumber": {
+          "type": "number"
+        },
+        "sourceProtocolId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "protocolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phaseLabel": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "objectives": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "resources": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "kinesiotherapy": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "precautions": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "progressionCriteria": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "sessionNotes": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patientId",
+        "date",
+        "sessionNumber",
+        "sourceProtocolId",
+        "protocolName",
+        "region",
+        "phaseLabel",
+        "objectives",
+        "resources",
+        "kinesiotherapy",
+        "precautions",
+        "progressionCriteria",
+        "sessionNotes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EvolutionRecord": {
+      "title": "EvolutionRecord",
+      "description": "Session clinical evolution and EVA pain tracking linked to a patient.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sessionNumber": {
+          "type": "number"
+        },
+        "evaBefore": {
+          "type": "number"
+        },
+        "evaAfter": {
+          "type": "number"
+        },
+        "subjective": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "procedures": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "response": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "nextPlan": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patientId",
+        "date",
+        "sessionNumber",
+        "evaBefore",
+        "evaAfter",
+        "subjective",
+        "procedures",
+        "response",
+        "nextPlan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SignedTermRecord": {
+      "title": "SignedTermRecord",
+      "description": "Signed consent or clinical authorization term linked to a patient.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "termType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "signatureDataUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patientId",
+        "termType",
+        "date",
+        "content",
+        "signatureDataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NdiResultRecord": {
+      "title": "NdiResultRecord",
+      "description": "Neck Disability Index (NDI) evaluation score linked to a patient.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "score": {
+          "type": "number"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "percentage": {
+          "type": "number"
+        },
+        "classification": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "patientId",
+        "date",
+        "score",
+        "maxScore",
+        "percentage",
+        "classification",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator marker document.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/clinics/{ownerId}": {
+      "schema": { "$ref": "#/entities/ClinicProfile" },
+      "description": "Clinic and physiotherapist profile owning all patient subcollections."
+    },
+    "/clinics/{ownerId}/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Protected patient registry with PII strictly scoped to the clinic owner or admin."
+    },
+    "/clinics/{ownerId}/anamneses/{anamnesisId}": {
+      "schema": { "$ref": "#/entities/AnamnesisRecord" },
+      "description": "Patient anamnesis and physical evaluation records."
+    },
+    "/clinics/{ownerId}/patientProtocols/{protocolId}": {
+      "schema": { "$ref": "#/entities/PatientProtocolRecord" },
+      "description": "Session-by-session clinical protocol records linked to patients."
+    },
+    "/clinics/{ownerId}/evolutions/{evolutionId}": {
+      "schema": { "$ref": "#/entities/EvolutionRecord" },
+      "description": "Session clinical evolutions and EVA tracking linked to patients."
+    },
+    "/clinics/{ownerId}/terms/{termId}": {
+      "schema": { "$ref": "#/entities/SignedTermRecord" },
+      "description": "Digitally signed patient consent terms."
+    },
+    "/clinics/{ownerId}/ndiResults/{ndiId}": {
+      "schema": { "$ref": "#/entities/NdiResultRecord" },
+      "description": "Patient Neck Disability Index (NDI) scores."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Server-managed administrator role records."
+    }
+  }
+}

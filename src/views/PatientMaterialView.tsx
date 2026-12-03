@@ -1,16 +1,21 @@
 import React, { useState } from 'react';
 import { Copy, FileDown } from 'lucide-react';
+import { LockedPatientField } from '../components/PatientAccessGate';
 import { PATIENT_MATERIALS } from '../data/clinicalData';
 import { Patient, PrintableDocument } from '../types';
 
 interface PatientMaterialViewProps {
   patients: Patient[];
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
   onPrintDocument: (doc: PrintableDocument) => void;
   onNotify: (msg: string) => void;
 }
 
 export const PatientMaterialView: React.FC<PatientMaterialViewProps> = ({
   patients,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
   onPrintDocument,
   onNotify,
 }) => {
@@ -72,22 +77,32 @@ export const PatientMaterialView: React.FC<PatientMaterialViewProps> = ({
             Orientações domiciliares e guias educativos prontos para personalizar, copiar para WhatsApp ou gerar em PDF.
           </p>
         </div>
-        <div className="sm:w-64">
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Vincular paciente (opcional)
-          </label>
-          <select
-            value={selectedPatientId}
-            onChange={(e) => setSelectedPatientId(e.target.value)}
-            className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-emerald-600"
-          >
-            <option value="">Envio avulso</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+        <div className="sm:w-72">
+          {patientAccessUnlocked ? (
+            <>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Vincular paciente (opcional)
+              </label>
+              <select
+                value={selectedPatientId}
+                onChange={(e) => setSelectedPatientId(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:border-emerald-600"
+              >
+                <option value="">Envio avulso</option>
+                {patients.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <LockedPatientField
+              label="Vincular paciente (opcional)"
+              helperText="Protegido por senha"
+              onRequestUnlock={onRequestUnlockPatients}
+            />
+          )}
         </div>
       </div>
 

@@ -1,0 +1,443 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(ownerId) {
+      return isVerifiedSignedIn() && request.auth.uid == ownerId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedSignedIn() && request.auth.token.email == 'onegretedesign@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function clinicExists(ownerId) {
+      return exists(/databases/$(database)/documents/clinics/$(ownerId));
+    }
+
+    function clinicExistsAfter(ownerId) {
+      return existsAfter(/databases/$(database)/documents/clinics/$(ownerId));
+    }
+
+    function patientExistsAfter(ownerId, patientId) {
+      return existsAfter(/databases/$(database)/documents/clinics/$(ownerId)/patients/$(patientId));
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidClinicProfile(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'name', 'crefito', 'specialty', 'clinicName', 'phone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'crefito', 'specialty', 'clinicName', 'phone', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.crefito is string && data.crefito.size() >= 1 && data.crefito.size() <= 60
+        && data.specialty is string && data.specialty.size() <= 160
+        && data.clinicName is string && data.clinicName.size() >= 1 && data.clinicName.size() <= 160
+        && data.phone is string && data.phone.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPatient(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'birthDate', 'cpf', 'phone', 'email',
+          'profession', 'gender', 'address', 'insurance', 'diagnosis',
+          'registeredDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'birthDate', 'cpf', 'phone', 'email',
+          'profession', 'gender', 'address', 'insurance', 'diagnosis',
+          'registeredDate', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.birthDate is string && data.birthDate.size() <= 32
+        && data.cpf is string && data.cpf.size() <= 32
+        && data.phone is string && data.phone.size() <= 40
+        && data.email is string && data.email.size() <= 160
+        && data.profession is string && data.profession.size() <= 120
+        && data.gender is string && data.gender.size() <= 40
+        && data.address is string && data.address.size() <= 300
+        && data.insurance is string && data.insurance.size() <= 120
+        && data.diagnosis is string && data.diagnosis.size() <= 500
+        && data.registeredDate is string && data.registeredDate.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnamnesis(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'patientId', 'date', 'chiefComplaint', 'hma',
+          'pastHistory', 'medications', 'painEva', 'inspection', 'palpation',
+          'rom', 'muscleStrength', 'specialTests', 'functionalAssessment',
+          'treatmentGoals', 'physioDiagnosis', 'signatureDataUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patientId', 'date', 'chiefComplaint', 'hma',
+          'pastHistory', 'medications', 'painEva', 'inspection', 'palpation',
+          'rom', 'muscleStrength', 'specialTests', 'functionalAssessment',
+          'treatmentGoals', 'physioDiagnosis', 'signatureDataUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && isValidId(data.patientId)
+        && data.date is string && data.date.size() <= 32
+        && data.chiefComplaint is string && data.chiefComplaint.size() <= 2000
+        && data.hma is string && data.hma.size() <= 4000
+        && data.pastHistory is string && data.pastHistory.size() <= 3000
+        && data.medications is string && data.medications.size() <= 2000
+        && data.painEva is number && data.painEva >= 0 && data.painEva <= 10
+        && data.inspection is string && data.inspection.size() <= 2000
+        && data.palpation is string && data.palpation.size() <= 2000
+        && data.rom is string && data.rom.size() <= 2000
+        && data.muscleStrength is string && data.muscleStrength.size() <= 2000
+        && data.specialTests is string && data.specialTests.size() <= 2000
+        && data.functionalAssessment is string && data.functionalAssessment.size() <= 2000
+        && data.treatmentGoals is string && data.treatmentGoals.size() <= 2000
+        && data.physioDiagnosis is string && data.physioDiagnosis.size() <= 1000
+        && data.signatureDataUrl is string && data.signatureDataUrl.size() <= 250000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPatientProtocol(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'patientId', 'date', 'sessionNumber', 'sourceProtocolId',
+          'protocolName', 'region', 'phaseLabel', 'objectives', 'resources',
+          'kinesiotherapy', 'precautions', 'progressionCriteria', 'sessionNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patientId', 'date', 'sessionNumber', 'sourceProtocolId',
+          'protocolName', 'region', 'phaseLabel', 'objectives', 'resources',
+          'kinesiotherapy', 'precautions', 'progressionCriteria', 'sessionNotes',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && isValidId(data.patientId)
+        && data.date is string && data.date.size() <= 32
+        && data.sessionNumber is number && data.sessionNumber >= 1 && data.sessionNumber <= 10000
+        && data.sourceProtocolId is string && data.sourceProtocolId.size() <= 128
+        && data.protocolName is string && data.protocolName.size() >= 1 && data.protocolName.size() <= 240
+        && data.region is string && data.region.size() <= 120
+        && data.phaseLabel is string && data.phaseLabel.size() <= 160
+        && data.objectives is string && data.objectives.size() <= 4000
+        && data.resources is string && data.resources.size() <= 4000
+        && data.kinesiotherapy is string && data.kinesiotherapy.size() <= 4000
+        && data.precautions is string && data.precautions.size() <= 4000
+        && data.progressionCriteria is string && data.progressionCriteria.size() <= 4000
+        && data.sessionNotes is string && data.sessionNotes.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEvolution(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'patientId', 'date', 'sessionNumber', 'evaBefore',
+          'evaAfter', 'subjective', 'procedures', 'response', 'nextPlan',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patientId', 'date', 'sessionNumber', 'evaBefore',
+          'evaAfter', 'subjective', 'procedures', 'response', 'nextPlan',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && isValidId(data.patientId)
+        && data.date is string && data.date.size() <= 32
+        && data.sessionNumber is number && data.sessionNumber >= 1 && data.sessionNumber <= 10000
+        && data.evaBefore is number && data.evaBefore >= 0 && data.evaBefore <= 10
+        && data.evaAfter is number && data.evaAfter >= 0 && data.evaAfter <= 10
+        && data.subjective is string && data.subjective.size() <= 3000
+        && data.procedures is string && data.procedures.size() <= 4000
+        && data.response is string && data.response.size() <= 3000
+        && data.nextPlan is string && data.nextPlan.size() <= 3000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSignedTerm(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'patientId', 'termType', 'date', 'content',
+          'signatureDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patientId', 'termType', 'date', 'content',
+          'signatureDataUrl', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && isValidId(data.patientId)
+        && data.termType is string && data.termType.size() >= 1 && data.termType.size() <= 200
+        && data.date is string && data.date.size() <= 32
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 12000
+        && data.signatureDataUrl is string && data.signatureDataUrl.size() <= 250000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNdiResult(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'patientId', 'date', 'score', 'maxScore',
+          'percentage', 'classification', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'patientId', 'date', 'score', 'maxScore',
+          'percentage', 'classification', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && (data.ownerId == request.auth.uid || isAdmin())
+        && isValidId(data.patientId)
+        && data.date is string && data.date.size() <= 32
+        && data.score is number && data.score >= 0 && data.score <= 50
+        && data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 50
+        && data.percentage is number && data.percentage >= 0 && data.percentage <= 100
+        && data.classification is string && data.classification.size() >= 1 && data.classification.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== ADMINS COLLECTION ====================
+    match /admins/{adminId} {
+      allow get: if isVerifiedSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ==================== CLINICS & CLINICAL SUBCOLLECTIONS ====================
+    match /clinics/{ownerId} {
+      allow get: if isVerifiedSignedIn() && isValidId(ownerId) && (isOwner(ownerId) || isAdmin());
+      allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedSignedIn()
+        && isValidId(ownerId)
+        && (isOwner(ownerId) || isAdmin())
+        && isValidClinicProfile(incoming(), ownerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedSignedIn()
+        && isValidId(ownerId)
+        && isValidClinicProfile(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'crefito', 'specialty', 'clinicName', 'phone', 'updatedAt']))
+        );
+      allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isAdmin();
+
+      // Patients (PII isolated strictly to clinic owner or verified admin)
+      match /patients/{patientId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(patientId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(patientId)
+          && isValidPatient(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(patientId)
+          && isValidPatient(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'birthDate', 'cpf', 'phone', 'email', 'profession',
+              'gender', 'address', 'insurance', 'diagnosis', 'registeredDate', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(patientId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+
+      // Anamneses
+      match /anamneses/{anamnesisId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(anamnesisId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(anamnesisId)
+          && isValidAnamnesis(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId)
+          && patientExistsAfter(ownerId, incoming().patientId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(anamnesisId)
+          && isValidAnamnesis(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientId == existing().patientId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'chiefComplaint', 'hma', 'pastHistory', 'medications',
+              'painEva', 'inspection', 'palpation', 'rom', 'muscleStrength',
+              'specialTests', 'functionalAssessment', 'treatmentGoals',
+              'physioDiagnosis', 'signatureDataUrl', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(anamnesisId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+
+      // Patient Clinical Protocols (per session)
+      match /patientProtocols/{protocolId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(protocolId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(protocolId)
+          && isValidPatientProtocol(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId)
+          && patientExistsAfter(ownerId, incoming().patientId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(protocolId)
+          && isValidPatientProtocol(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientId == existing().patientId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'sessionNumber', 'sourceProtocolId', 'protocolName', 'region',
+              'phaseLabel', 'objectives', 'resources', 'kinesiotherapy',
+              'precautions', 'progressionCriteria', 'sessionNotes', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(protocolId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+
+      // Clinical Evolutions
+      match /evolutions/{evolutionId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(evolutionId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(evolutionId)
+          && isValidEvolution(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId)
+          && patientExistsAfter(ownerId, incoming().patientId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(evolutionId)
+          && isValidEvolution(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientId == existing().patientId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'sessionNumber', 'evaBefore', 'evaAfter',
+              'subjective', 'procedures', 'response', 'nextPlan', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(evolutionId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+
+      // Signed Terms
+      match /terms/{termId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(termId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(termId)
+          && isValidSignedTerm(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId)
+          && patientExistsAfter(ownerId, incoming().patientId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(termId)
+          && isValidSignedTerm(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientId == existing().patientId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'termType', 'date', 'content', 'signatureDataUrl', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(termId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+
+      // NDI Results
+      match /ndiResults/{ndiId} {
+        allow get: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(ndiId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+        allow list: if isVerifiedSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+        allow create: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(ndiId)
+          && isValidNdiResult(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isOwner(ownerId) || isAdmin())
+          && clinicExistsAfter(ownerId)
+          && patientExistsAfter(ownerId, incoming().patientId);
+        allow update: if isVerifiedSignedIn()
+          && isValidId(ownerId) && isValidId(ndiId)
+          && isValidNdiResult(incoming(), ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().patientId == existing().patientId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(ownerId) && clinicExists(ownerId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'date', 'score', 'maxScore', 'percentage', 'classification', 'updatedAt'
+            ]))
+          );
+        allow delete: if isVerifiedSignedIn() && isValidId(ownerId) && isValidId(ndiId) && (isOwner(ownerId) || isAdmin()) && clinicExists(ownerId);
+      }
+    }
+  }
+}

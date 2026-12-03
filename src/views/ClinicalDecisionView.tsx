@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Compass, FileDown, ShieldAlert } from 'lucide-react';
+import { LockedPatientField } from '../components/PatientAccessGate';
 import { Patient, PrintableDocument } from '../types';
 
 interface ClinicalDecisionViewProps {
   patients: Patient[];
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
   onPrintDocument: (doc: PrintableDocument) => void;
 }
 
@@ -31,6 +34,8 @@ const RED_FLAG_OPTIONS = [
 
 export const ClinicalDecisionView: React.FC<ClinicalDecisionViewProps> = ({
   patients,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
   onPrintDocument,
 }) => {
   const [selectedPatientId, setSelectedPatientId] = useState<string>('');
@@ -187,23 +192,30 @@ export const ClinicalDecisionView: React.FC<ClinicalDecisionViewProps> = ({
 
       {/* Input Card */}
       <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            Vincular a um paciente (opcional para PDF)
-          </label>
-          <select
-            value={selectedPatientId}
-            onChange={(e) => setSelectedPatientId(e.target.value)}
-            className="w-full h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
-          >
-            <option value="">Sem vínculo de paciente</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} — {p.diagnosis || 'Sem diagnóstico'}
-              </option>
-            ))}
-          </select>
-        </div>
+        {patientAccessUnlocked ? (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Vincular a um paciente (opcional para PDF)
+            </label>
+            <select
+              value={selectedPatientId}
+              onChange={(e) => setSelectedPatientId(e.target.value)}
+              className="w-full h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
+            >
+              <option value="">Sem vínculo de paciente</option>
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} — {p.diagnosis || 'Sem diagnóstico'}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <LockedPatientField
+            label="Vincular a um paciente (opcional para PDF)"
+            onRequestUnlock={onRequestUnlockPatients}
+          />
+        )}
 
         {/* EVA Pain Slider */}
         <div className="space-y-3">

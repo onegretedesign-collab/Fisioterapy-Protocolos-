@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, FileDown, Trash2 } from 'lucide-react';
+import { LockedPatientField } from '../components/PatientAccessGate';
 import { ANATOMICAL_REGIONS, EXERCISES_LIBRARY } from '../data/clinicalData';
 import {
   AnatomicalRegion,
@@ -10,6 +11,8 @@ import {
 
 interface ExercisesViewProps {
   patients: Patient[];
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
   initialRegion?: AnatomicalRegion;
   highlightedExerciseId?: string | null;
   onPrintDocument: (doc: PrintableDocument) => void;
@@ -28,6 +31,8 @@ const CATEGORIES: ('Todos' | ExerciseCategory)[] = [
 
 export const ExercisesView: React.FC<ExercisesViewProps> = ({
   patients,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
   initialRegion = 'Coluna',
   highlightedExerciseId,
   onPrintDocument,
@@ -218,21 +223,31 @@ export const ExercisesView: React.FC<ExercisesViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-emerald-200/70">
             <div>
-              <label className="block text-xs font-medium text-emerald-950 mb-1">
-                Paciente (opcional)
-              </label>
-              <select
-                value={patientId}
-                onChange={(e) => setPatientId(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-emerald-600"
-              >
-                <option value="">Prescrição avulsa</option>
-                {patients.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              {patientAccessUnlocked ? (
+                <>
+                  <label className="block text-xs font-medium text-emerald-950 mb-1">
+                    Paciente (opcional)
+                  </label>
+                  <select
+                    value={patientId}
+                    onChange={(e) => setPatientId(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-emerald-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-emerald-600"
+                  >
+                    <option value="">Prescrição avulsa</option>
+                    {patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <LockedPatientField
+                  label="Paciente (opcional)"
+                  helperText="Protegido por senha"
+                  onRequestUnlock={onRequestUnlockPatients}
+                />
+              )}
             </div>
             <div className="md:col-span-2">
               <label className="block text-xs font-medium text-emerald-950 mb-1">

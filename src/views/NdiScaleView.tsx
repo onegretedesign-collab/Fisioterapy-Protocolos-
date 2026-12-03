@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { FileDown, RotateCcw, Save } from 'lucide-react';
+import { LockedPatientField } from '../components/PatientAccessGate';
 import { NDI_SECTIONS } from '../data/clinicalData';
 import { NdiResultRecord, Patient, PrintableDocument } from '../types';
 
 interface NdiScaleViewProps {
   patients: Patient[];
   ndiResults: NdiResultRecord[];
+  patientAccessUnlocked: boolean;
+  onRequestUnlockPatients: () => void;
   onSaveNdiResult: (record: NdiResultRecord) => void;
   onPrintDocument: (doc: PrintableDocument) => void;
   onNotify: (msg: string) => void;
@@ -22,11 +25,13 @@ function classifyNdi(percentage: number): { label: string; colorClass: string } 
 export const NdiScaleView: React.FC<NdiScaleViewProps> = ({
   patients,
   ndiResults,
+  patientAccessUnlocked,
+  onRequestUnlockPatients,
   onSaveNdiResult,
   onPrintDocument,
   onNotify,
 }) => {
-  const [patientId, setPatientId] = useState<string>(patients[0]?.id ?? '');
+  const [patientId, setPatientId] = useState<string>(patientAccessUnlocked ? patients[0]?.id ?? '' : '');
   const [answers, setAnswers] = useState<Record<number, number>>({});
 
   const answeredCount = Object.keys(answers).length;
@@ -47,13 +52,21 @@ export const NdiScaleView: React.FC<NdiScaleViewProps> = ({
   };
 
   const handleSave = () => {
+    if (!patientAccessUnlocked) {
+      onRequestUnlockPatients();
+      return;
+    }
     if (answeredCount === 0) {
       onNotify('Responda ao menos uma seção da Escala NDI antes de salvar.');
       return;
     }
+    if (!patientId) {
+      onNotify('Selecione um paciente para salvar o resultado no prontuário.');
+      return;
+    }
     const record: NdiResultRecord = {
       id: `ndi-${Date.now()}`,
-      patientId: patientId || 'avulso',
+      patientId,
       date: new Date().toISOString().slice(0, 10),
       score: totalScore,
       maxScore: maxPossible,
@@ -136,19 +149,29 @@ export const NdiScaleView: React.FC<NdiScaleViewProps> = ({
       {/* Live Score Summary Bar */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
         <div className="md:col-span-4">
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Paciente</label>
-          <select
-            value={patientId}
-            onChange={(e) => setPatientId(e.target.value)}
-            className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
-          >
-            <option value="">Avaliação avulsa</option>
-            {patients.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          {patientAccessUnlocked ? (
+            <>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Paciente</label>
+              <select
+                value={patientId}
+                onChange={(e) => setPatientId(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-emerald-600"
+              >
+                <option value="">Avaliação avulsa</option>
+                {patients.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <LockedPatientField
+              label="Paciente"
+              helperText="Desbloqueie para vincular paciente"
+              onRequestUnlock={onRequestUnlockPatients}
+            />
+          )}
         </div>
 
         <div className="md:col-span-8 space-y-2">
@@ -208,31 +231,41 @@ export const NdiScaleView: React.FC<NdiScaleViewProps> = ({
       </div>
 
       {/* History */}
-      {patientHistory.length > 0 && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-900">Histórico de Avaliações NDI</h2>
-          <div className="divide-y divide-slate-100 text-sm">
-            {patientHistory.map((item) => {
-              const pName =
-                patients.find((p) => p.id === item.patientId)?.name ?? 'Avaliação avulsa';
-              return (
-                <div
-                  key={item.id}
-                  className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div>
-                    <span className="font-medium text-slate-900">{pName}</span>
-                    <span className="text-slate-400 mx-2">·</span>
-                    <span className="text-xs text-slate-500 tabular-nums">{item.date}</span>
-                  </div>
-                  <div className="text-xs font-medium text-slate-700 tabular-nums">
-                    <strong className="font-mono text-emerald-800">{item.percentage}%</strong> ({item.score}/{item.maxScore}) · {item.classification}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {!patientAccessUnlocked ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-5">
+          <LockedPatientField
+            label="Histórico de Avaliações NDI"
+            helperText="Desbloqueie com a senha de acesso para visualizar o histórico de pacientes."
+            onRequestUnlock={onRequestUnlockPatients}
+          />
         </div>
+      ) : (
+        patientHistory.length > 0 && (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-900">Histórico de Avaliações NDI</h2>
+            <div className="divide-y divide-slate-100 text-sm">
+              {patientHistory.map((item) => {
+                const pName =
+                  patients.find((p) => p.id === item.patientId)?.name ?? 'Avaliação avulsa';
+                return (
+                  <div
+                    key={item.id}
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-medium text-slate-900">{pName}</span>
+                      <span className="text-slate-400 mx-2">·</span>
+                      <span className="text-xs text-slate-500 tabular-nums">{item.date}</span>
+                    </div>
+                    <div className="text-xs font-medium text-slate-700 tabular-nums">
+                      <strong className="font-mono text-emerald-800">{item.percentage}%</strong> ({item.score}/{item.maxScore}) · {item.classification}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )
       )}
     </div>
   );

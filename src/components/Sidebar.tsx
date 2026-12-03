@@ -4,11 +4,15 @@ import {
   BookOpen,
   CheckSquare,
   ClipboardList,
+  Cloud,
+  CloudOff,
   Compass,
   Dumbbell,
   FileCheck,
   FileText,
   Home,
+  Lock,
+  LogOut,
   Share2,
   SlidersHorizontal,
   Stethoscope,
@@ -27,6 +31,11 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   patientCount: number;
+  patientAccessUnlocked: boolean;
+  cloudUserEmail: string | null;
+  cloudConnecting: boolean;
+  onConnectCloud: () => void;
+  onDisconnectCloud: () => void;
 }
 
 const MAIN_MENU: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -49,6 +58,8 @@ const TOOLS_MENU: { id: NavSection; label: string; icon: React.ComponentType<{ c
   { id: 'redes', label: 'Redes Sociais', icon: Share2 },
 ];
 
+const PROTECTED_SECTIONS: NavSection[] = ['pacientes', 'anamnese', 'evolucao', 'termos'];
+
 export const Sidebar: React.FC<SidebarProps> = ({
   activeSection,
   onSelect,
@@ -57,6 +68,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
   patientCount,
+  patientAccessUnlocked,
+  cloudUserEmail,
+  cloudConnecting,
+  onConnectCloud,
+  onDisconnectCloud,
 }) => {
   const handleNavClick = (id: NavSection) => {
     onSelect(id);
@@ -123,13 +139,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.id === 'pacientes' && (
-                      <span
-                        className={`text-xs tabular-nums ${
-                          isActive ? 'text-emerald-100' : 'text-slate-500'
-                        }`}
-                      >
-                        {patientCount}
-                      </span>
+                      patientAccessUnlocked ? (
+                        <span
+                          className={`text-xs tabular-nums ${
+                            isActive ? 'text-emerald-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {patientCount}
+                        </span>
+                      ) : (
+                        <Lock
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            isActive ? 'text-emerald-100' : 'text-slate-500'
+                          }`}
+                        />
+                      )
                     )}
                   </button>
                 </li>
@@ -151,14 +175,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => handleNavClick(item.id)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-emerald-700 text-white'
                         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-emerald-100' : 'text-slate-400'}`} />
-                    <span className="truncate">{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-emerald-100' : 'text-slate-400'}`} />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {!patientAccessUnlocked && PROTECTED_SECTIONS.includes(item.id) && (
+                      <Lock
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isActive ? 'text-emerald-100' : 'text-slate-500'
+                        }`}
+                      />
+                    )}
                   </button>
                 </li>
               );
@@ -167,8 +200,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </nav>
 
-      {/* Professional footer */}
-      <div className="p-3 border-t border-slate-800/80">
+      {/* Cloud Database Sync & Professional footer */}
+      <div className="p-3 border-t border-slate-800/80 space-y-2">
+        {cloudUserEmail ? (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-800/70 border border-slate-700/80">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-emerald-300 leading-tight">
+                  Banco na Nuvem Ativo
+                </p>
+                <p className="text-[11px] text-slate-400 truncate">{cloudUserEmail}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onDisconnectCloud}
+              title="Desconectar conta na nuvem"
+              className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-700/80 shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onConnectCloud}
+            disabled={cloudConnecting}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-emerald-300 disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            <CloudOff className="w-3.5 h-3.5 shrink-0" />
+            <span>{cloudConnecting ? 'Conectando...' : 'Conectar Banco na Nuvem'}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {
