@@ -32,6 +32,7 @@ interface AnamnesisViewProps {
   preselectedPatientId?: string | null;
   initialTab?: AnamnesisTabKey | null;
   onSaveAnamnesis: (record: AnamnesisRecord) => void;
+  onDeleteAnamnesis?: (id: string) => void;
   onSavePatient: (patient: Patient) => void;
   onSavePatientProtocol: (record: PatientProtocolRecord) => void;
   onDeletePatientProtocol: (id: string) => void;
@@ -72,6 +73,7 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
   preselectedPatientId,
   initialTab,
   onSaveAnamnesis,
+  onDeleteAnamnesis,
   onSavePatient,
   onSavePatientProtocol,
   onDeletePatientProtocol,
@@ -83,6 +85,8 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
   const [selectedPatientId, setSelectedPatientId] = useState<string>(
     preselectedPatientId || patients[0]?.id || ''
   );
+  const [editingAnamnesisId, setEditingAnamnesisId] = useState<string | null>(null);
+  const [expandedAnamnesisId, setExpandedAnamnesisId] = useState<string | null>(null);
 
   // Personal fields (synced with selected patient or editable for new patient)
   const [name, setName] = useState('');
@@ -243,7 +247,18 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
     setProtocolSessionNotes('');
   }, [selectedPatientId]);
 
+  const currentPatientAnamneses = useMemo(
+    () =>
+      selectedPatientId
+        ? anamneses
+            .filter((a) => a.patientId === selectedPatientId)
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [anamneses, selectedPatientId]
+  );
+
   useEffect(() => {
+    setEditingAnamnesisId(null);
     const pat = patients.find((p) => p.id === selectedPatientId);
     if (pat) {
       setName(pat.name);
@@ -256,7 +271,9 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
       setAddress(pat.address);
       setInsurance(pat.insurance);
 
-      const latest = anamneses.find((a) => a.patientId === pat.id);
+      const latest = anamneses
+        .filter((a) => a.patientId === pat.id)
+        .sort((a, b) => b.date.localeCompare(a.date))[0];
       if (latest) {
         setChiefComplaint(latest.chiefComplaint);
         setHma(latest.hma);
@@ -288,6 +305,30 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
         setPhysioDiagnosis(pat.diagnosis || '');
         setSignatureDataUrl('');
       }
+    } else if (!selectedPatientId) {
+      setName('');
+      setBirthDate('');
+      setCpf('');
+      setPhone('');
+      setEmail('');
+      setProfession('');
+      setGender('Feminino');
+      setAddress('');
+      setInsurance('Particular');
+      setChiefComplaint('');
+      setHma('');
+      setPastHistory('');
+      setMedications('');
+      setPainEva(5);
+      setInspection('');
+      setPalpation('');
+      setRom('');
+      setMuscleStrength('');
+      setSpecialTests('');
+      setFunctionalAssessment('');
+      setTreatmentGoals('');
+      setPhysioDiagnosis('');
+      setSignatureDataUrl('');
     }
   }, [selectedPatientId, patients, anamneses]);
 
@@ -326,10 +367,15 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
       createdAt: existing?.createdAt || new Date().toISOString().slice(0, 10),
     });
 
+    const savedAnamnesisId = editingAnamnesisId || `ana-${Date.now()}`;
+    const existingRecord = editingAnamnesisId
+      ? anamneses.find((a) => a.id === editingAnamnesisId)
+      : undefined;
+
     onSaveAnamnesis({
-      id: `ana-${Date.now()}`,
+      id: savedAnamnesisId,
       patientId: targetId,
-      date: new Date().toISOString().slice(0, 10),
+      date: existingRecord?.date || new Date().toISOString().slice(0, 10),
       chiefComplaint,
       hma,
       pastHistory,
@@ -346,7 +392,108 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
       signatureDataUrl,
     });
 
-    onNotify('Ficha de Anamnese salva com sucesso.');
+    setEditingAnamnesisId(null);
+    setExpandedAnamnesisId(savedAnamnesisId);
+    onNotify(
+      editingAnamnesisId
+        ? 'Ficha de Anamnese atualizada e armazenada no sistema.'
+        : 'Ficha de Anamnese salva e armazenada no sistema para futuras utilizações.'
+    );
+  };
+
+  const handleLoadSavedAnamnesis = (record: AnamnesisRecord, mode: 'edit' | 'new_copy') => {
+    setSelectedPatientId(record.patientId);
+    setEditingAnamnesisId(mode === 'edit' ? record.id : null);
+    setChiefComplaint(record.chiefComplaint);
+    setHma(record.hma);
+    setPastHistory(record.pastHistory);
+    setMedications(record.medications);
+    setPainEva(record.painEva);
+    setInspection(record.inspection);
+    setPalpation(record.palpation);
+    setRom(record.rom);
+    setMuscleStrength(record.muscleStrength);
+    setSpecialTests(record.specialTests);
+    setFunctionalAssessment(record.functionalAssessment);
+    setTreatmentGoals(record.treatmentGoals);
+    setPhysioDiagnosis(record.physioDiagnosis);
+    setSignatureDataUrl(record.signatureDataUrl);
+    setActiveTab('historia');
+    onNotify(
+      mode === 'edit'
+        ? `Ficha de ${formatDateBr(record.date)} carregada para edição.`
+        : `Ficha de ${formatDateBr(record.date)} carregada como base para nova avaliação.`
+    );
+  };
+
+  const handleStartBlankAnamnesisForCurrentPatient = () => {
+    setEditingAnamnesisId(null);
+    setChiefComplaint('');
+    setHma('');
+    setPastHistory('');
+    setMedications('');
+    setPainEva(5);
+    setInspection('');
+    setPalpation('');
+    setRom('');
+    setMuscleStrength('');
+    setSpecialTests('');
+    setFunctionalAssessment('');
+    setTreatmentGoals('');
+    setSignatureDataUrl('');
+    setActiveTab('historia');
+    onNotify('Formulário limpo para registrar uma nova ficha deste paciente.');
+  };
+
+  const handlePrintSavedAnamnesisRecord = (record: AnamnesisRecord) => {
+    const pat = patients.find((p) => p.id === record.patientId);
+    onPrintDocument({
+      title: 'Ficha de Anamnese Fisioterapêutica',
+      subtitle: `${record.physioDiagnosis || pat?.diagnosis || 'Avaliação Fisioterapêutica'} · Registro de ${formatDateBr(record.date)}`,
+      patientName: pat?.name || name || 'Paciente não informado',
+      patientCpf: pat?.cpf || cpf,
+      date: formatDateBr(record.date),
+      sections: [
+        {
+          heading: 'Dados Pessoais',
+          items: [
+            `Nascimento: ${pat?.birthDate || birthDate || '—'} · Sexo: ${pat?.gender || gender || '—'} · Profissão: ${pat?.profession || profession || '—'}`,
+            `Telefone: ${pat?.phone || phone || '—'} · E-mail: ${pat?.email || email || '—'} · Convênio: ${pat?.insurance || insurance || '—'}`,
+            `Endereço: ${pat?.address || address || '—'}`,
+          ],
+        },
+        {
+          heading: 'Queixa Principal e História Clínica',
+          items: [
+            `Queixa Principal: ${record.chiefComplaint || '—'}`,
+            `História da Moléstia Atual (HMA): ${record.hma || '—'}`,
+            `Antecedentes / Cirurgias: ${record.pastHistory || '—'}`,
+            `Medicações em uso: ${record.medications || '—'}`,
+            `Dor Atual (EVA): ${record.painEva}/10`,
+          ],
+        },
+        {
+          heading: 'Avaliação Física e Funcional',
+          items: [
+            `Inspeção: ${record.inspection || '—'}`,
+            `Palpação: ${record.palpation || '—'}`,
+            `Amplitude de Movimento (ADM): ${record.rom || '—'}`,
+            `Força Muscular (0–5): ${record.muscleStrength || '—'}`,
+            `Testes Especiais: ${record.specialTests || '—'}`,
+            `Avaliação Funcional: ${record.functionalAssessment || '—'}`,
+          ],
+        },
+        {
+          heading: 'Diagnóstico Fisioterapêutico e Objetivos',
+          items: [
+            `Diagnóstico Cinético-Funcional: ${record.physioDiagnosis || '—'}`,
+            `Objetivos de Tratamento: ${record.treatmentGoals || '—'}`,
+          ],
+        },
+      ],
+      signatureDataUrl: record.signatureDataUrl,
+      signatureLabel: pat?.name || name || 'Assinatura do Paciente',
+    });
   };
 
   const resetProtocolEditor = (overrideSessionNum?: number) => {
@@ -1450,14 +1597,26 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {editingAnamnesisId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAnamnesisId(null);
+                    onNotify('Modo de edição cancelado. O próximo salvamento criará uma nova ficha.');
+                  }}
+                  className="px-3.5 py-2.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  Cancelar Edição
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleSave}
                 className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 <Save className="w-4 h-4" />
-                Salvar Ficha
+                {editingAnamnesisId ? 'Atualizar Ficha Salva' : 'Salvar Ficha no Sistema'}
               </button>
               <button
                 type="button"
@@ -1470,6 +1629,169 @@ export const AnamnesisView: React.FC<AnamnesisViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Persistent Archive of Saved Anamnesis Fichas for Selected Patient */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Arquivo de Fichas de Anamnese Salvas — {name || 'Paciente Selecionado'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Todas as fichas salvas ficam armazenadas permanentemente no sistema para consulta, edição, reutilização ou impressão futura.
+            </p>
+          </div>
+          {selectedPatientId && (
+            <button
+              type="button"
+              onClick={handleStartBlankAnamnesisForCurrentPatient}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-xs font-semibold text-emerald-900 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5 text-emerald-700" />
+              Nova Ficha em Branco
+            </button>
+          )}
+        </div>
+
+        {currentPatientAnamneses.length === 0 ? (
+          <div className="p-6 rounded-lg border border-dashed border-slate-200 text-center text-xs text-slate-500">
+            Nenhuma ficha de anamnese armazenada para este paciente ainda. Preencha os dados acima e clique em &ldquo;Salvar Ficha no Sistema&rdquo; para guardar sem risco de perda.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 overflow-hidden">
+            {currentPatientAnamneses.map((rec, index) => {
+              const isExpanded = expandedAnamnesisId === rec.id;
+              const isBeingEdited = editingAnamnesisId === rec.id;
+              const ficheNumber = currentPatientAnamneses.length - index;
+
+              return (
+                <div
+                  key={rec.id}
+                  className={isBeingEdited ? 'bg-emerald-50/40' : 'bg-white'}
+                >
+                  <div className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedAnamnesisId(isExpanded ? null : rec.id)}
+                      className="flex-1 text-left flex items-start gap-2.5 min-w-0"
+                    >
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            Ficha #{ficheNumber} — {formatDateBr(rec.date)}
+                          </p>
+                          <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums">
+                            EVA {rec.painEva}/10
+                          </span>
+                          {isBeingEdited && (
+                            <span className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                              Em edição
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-0.5 truncate">
+                          {rec.physioDiagnosis ||
+                            rec.chiefComplaint ||
+                            'Avaliação fisioterapêutica registrada'}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSavedAnamnesis(rec, 'edit')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-emerald-700" />
+                        Abrir / Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSavedAnamnesis(rec, 'new_copy')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                      >
+                        <Copy className="w-3.5 h-3.5 text-emerald-700" />
+                        Reutilizar Base
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handlePrintSavedAnamnesisRecord(rec)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                      >
+                        <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                        Imprimir / PDF
+                      </button>
+                      {onDeleteAnamnesis && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAnamnesis(rec.id)}
+                          aria-label={`Excluir ficha de ${formatDateBr(rec.date)}`}
+                          className="p-1.5 rounded-md border border-slate-200 bg-white text-red-600 hover:bg-red-50 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="px-4 pb-4 pt-2 border-t border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <span className="block font-semibold text-slate-600">Queixa Principal</span>
+                        <p className="text-slate-800 whitespace-pre-line">{rec.chiefComplaint || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-600">
+                          Diagnóstico Cinético-Funcional
+                        </span>
+                        <p className="text-slate-800 whitespace-pre-line">{rec.physioDiagnosis || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-600">HMA</span>
+                        <p className="text-slate-800 whitespace-pre-line">{rec.hma || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-600">
+                          Antecedentes / Medicações
+                        </span>
+                        <p className="text-slate-800 whitespace-pre-line">
+                          {[rec.pastHistory, rec.medications].filter(Boolean).join(' · ') || '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-600">
+                          Inspeção / Palpação / ADM / Força
+                        </span>
+                        <p className="text-slate-800 whitespace-pre-line">
+                          {[rec.inspection, rec.palpation, rec.rom, rec.muscleStrength]
+                            .filter(Boolean)
+                            .join(' | ') || '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-600">
+                          Testes Especiais / Objetivos
+                        </span>
+                        <p className="text-slate-800 whitespace-pre-line">
+                          {[rec.specialTests, rec.functionalAssessment, rec.treatmentGoals]
+                            .filter(Boolean)
+                            .join(' | ') || '—'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

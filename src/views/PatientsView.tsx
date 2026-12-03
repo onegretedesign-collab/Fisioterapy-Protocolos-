@@ -36,6 +36,7 @@ interface PatientsViewProps {
   ndiResults: NdiResultRecord[];
   onSavePatient: (patient: Patient) => void;
   onDeletePatient: (id: string) => void;
+  onDeleteAnamnesis?: (id: string) => void;
   onDeletePatientProtocol: (id: string) => void;
   onOpenModuleWithPatient: (
     section: NavSection,
@@ -82,6 +83,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
   ndiResults,
   onSavePatient,
   onDeletePatient,
+  onDeleteAnamnesis,
   onDeletePatientProtocol,
   onOpenModuleWithPatient,
   onPrintDocument,
@@ -89,6 +91,7 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(patients[0]?.id ?? null);
+  const [expandedAnamnesisId, setExpandedAnamnesisId] = useState<string | null>(null);
   const [expandedProtocolId, setExpandedProtocolId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -257,8 +260,60 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
     });
   };
 
+  const handlePrintAnamnesisFicha = (patient: Patient, rec: AnamnesisRecord) => {
+    onPrintDocument({
+      title: 'Ficha de Anamnese Fisioterapêutica',
+      subtitle: `${rec.physioDiagnosis || patient.diagnosis || 'Avaliação Fisioterapêutica'} · Registro de ${formatDateBr(rec.date)}`,
+      patientName: patient.name,
+      patientCpf: patient.cpf,
+      date: formatDateBr(rec.date),
+      sections: [
+        {
+          heading: 'Dados Pessoais',
+          items: [
+            `Nascimento: ${patient.birthDate || '—'} · Sexo: ${patient.gender || '—'} · Profissão: ${patient.profession || '—'}`,
+            `Telefone: ${patient.phone || '—'} · E-mail: ${patient.email || '—'} · Convênio: ${patient.insurance || '—'}`,
+            `Endereço: ${patient.address || '—'}`,
+          ],
+        },
+        {
+          heading: 'Queixa Principal e História Clínica',
+          items: [
+            `Queixa Principal: ${rec.chiefComplaint || '—'}`,
+            `História da Moléstia Atual (HMA): ${rec.hma || '—'}`,
+            `Antecedentes / Cirurgias: ${rec.pastHistory || '—'}`,
+            `Medicações em uso: ${rec.medications || '—'}`,
+            `Dor Atual (EVA): ${rec.painEva}/10`,
+          ],
+        },
+        {
+          heading: 'Avaliação Física e Funcional',
+          items: [
+            `Inspeção: ${rec.inspection || '—'}`,
+            `Palpação: ${rec.palpation || '—'}`,
+            `Amplitude de Movimento (ADM): ${rec.rom || '—'}`,
+            `Força Muscular (0–5): ${rec.muscleStrength || '—'}`,
+            `Testes Especiais: ${rec.specialTests || '—'}`,
+            `Avaliação Funcional: ${rec.functionalAssessment || '—'}`,
+          ],
+        },
+        {
+          heading: 'Diagnóstico Fisioterapêutico e Objetivos',
+          items: [
+            `Diagnóstico Cinético-Funcional: ${rec.physioDiagnosis || '—'}`,
+            `Objetivos de Tratamento: ${rec.treatmentGoals || '—'}`,
+          ],
+        },
+      ],
+      signatureDataUrl: rec.signatureDataUrl,
+      signatureLabel: patient.name,
+    });
+  };
+
   const patientAnamneses = selectedPatient
-    ? anamneses.filter((a) => a.patientId === selectedPatient.id)
+    ? anamneses
+        .filter((a) => a.patientId === selectedPatient.id)
+        .sort((a, b) => b.date.localeCompare(a.date))
     : [];
   const patientProtocolRecords = selectedPatient
     ? patientProtocols
@@ -524,6 +579,151 @@ export const PatientsView: React.FC<PatientsViewProps> = ({
                   <span className="block text-lg font-bold text-slate-900">{patientNdis.length}</span>
                   <span className="text-xs text-slate-500">Escala NDI</span>
                 </div>
+              </div>
+
+              {/* Per-patient Saved Anamnesis Fichas Archive */}
+              <div className="pt-5 border-t border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Fichas de Anamnese Armazenadas
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Fichas salvas no sistema para consulta permanente, reutilização e impressão.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenModuleWithPatient('anamnese', selectedPatient.id, 'dados')
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 text-xs font-semibold text-emerald-900 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-emerald-700" />
+                    Abrir / Nova Ficha
+                  </button>
+                </div>
+
+                {patientAnamneses.length === 0 ? (
+                  <div className="p-4 rounded-lg border border-dashed border-slate-200 text-center">
+                    <p className="text-xs text-slate-500">
+                      Nenhuma ficha de anamnese armazenada para este paciente ainda.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenModuleWithPatient('anamnese', selectedPatient.id, 'dados')
+                      }
+                      className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Preencher e salvar ficha de anamnese
+                    </button>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 overflow-hidden">
+                    {patientAnamneses.map((rec, idx) => {
+                      const isExpanded = expandedAnamnesisId === rec.id;
+                      const fichaNum = patientAnamneses.length - idx;
+                      return (
+                        <div key={rec.id} className="bg-white">
+                          <div className="px-3.5 py-3 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedAnamnesisId(isExpanded ? null : rec.id)
+                              }
+                              className="flex-1 text-left flex items-start gap-2 min-w-0"
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4 text-slate-400 mt-0.5 shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                                  Ficha #{fichaNum} ({formatDateBr(rec.date)}) — EVA {rec.painEva}/10
+                                </p>
+                                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                                  {rec.physioDiagnosis ||
+                                    rec.chiefComplaint ||
+                                    'Avaliação fisioterapêutica registrada'}
+                                </p>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenModuleWithPatient('anamnese', selectedPatient.id, 'historia')
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                                Abrir
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePrintAnamnesisFicha(selectedPatient, rec)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                                PDF
+                              </button>
+                              {onDeleteAnamnesis && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteAnamnesis(rec.id)}
+                                  aria-label={`Excluir ficha ${fichaNum}`}
+                                  className="p-1.5 rounded-md border border-slate-200 text-red-600 hover:bg-red-50 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-100 bg-slate-50/50 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                              <div>
+                                <span className="block font-semibold text-slate-600 mb-0.5">
+                                  Queixa Principal
+                                </span>
+                                <p className="text-slate-800 whitespace-pre-line">
+                                  {rec.chiefComplaint || '—'}
+                                </p>
+                              </div>
+                              <div>
+                                <span className="block font-semibold text-slate-600 mb-0.5">
+                                  Diagnóstico Fisioterapêutico
+                                </span>
+                                <p className="text-slate-800 whitespace-pre-line">
+                                  {rec.physioDiagnosis || '—'}
+                                </p>
+                              </div>
+                              <div>
+                                <span className="block font-semibold text-slate-600 mb-0.5">
+                                  História da Moléstia Atual (HMA)
+                                </span>
+                                <p className="text-slate-800 whitespace-pre-line">
+                                  {rec.hma || '—'}
+                                </p>
+                              </div>
+                              <div>
+                                <span className="block font-semibold text-slate-600 mb-0.5">
+                                  Objetivos de Tratamento
+                                </span>
+                                <p className="text-slate-800 whitespace-pre-line">
+                                  {rec.treatmentGoals || '—'}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Per-patient Protocol Reports */}

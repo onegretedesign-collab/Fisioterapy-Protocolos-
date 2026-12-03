@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import dotenv from 'dotenv';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -138,10 +139,106 @@ function clearFailedAttempts(ip: string): void {
   failedAttemptsByIp.delete(ip);
 }
 
+const DATA_DIR = path.resolve(__dirname, '.data');
+const CLINICAL_STORE_PATH = path.resolve(DATA_DIR, 'clinical_records_v1.json');
+
+interface ServerClinicalArchive {
+  version: number;
+  updatedAt: string;
+  profile: Record<string, unknown> | null;
+  patients: Record<string, unknown>[];
+  anamneses: Record<string, unknown>[];
+  patientProtocols: Record<string, unknown>[];
+  evolutions: Record<string, unknown>[];
+  terms: Record<string, unknown>[];
+  ndiResults: Record<string, unknown>[];
+}
+
+function readClinicalArchiveFromDisk(): ServerClinicalArchive | null {
+  try {
+    if (!CLINICAL_STORE_PATH.startsWith(DATA_DIR + path.sep)) return null;
+    if (!fs.existsSync(CLINICAL_STORE_PATH)) return null;
+    const raw = fs.readFileSync(CLINICAL_STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<ServerClinicalArchive>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      version: 1,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      profile:
+        parsed.profile && typeof parsed.profile === 'object'
+          ? (parsed.profile as Record<string, unknown>)
+          : null,
+      patients: Array.isArray(parsed.patients)
+        ? (parsed.patients as Record<string, unknown>[])
+        : [],
+      anamneses: Array.isArray(parsed.anamneses)
+        ? (parsed.anamneses as Record<string, unknown>[])
+        : [],
+      patientProtocols: Array.isArray(parsed.patientProtocols)
+        ? (parsed.patientProtocols as Record<string, unknown>[])
+        : [],
+      evolutions: Array.isArray(parsed.evolutions)
+        ? (parsed.evolutions as Record<string, unknown>[])
+        : [],
+      terms: Array.isArray(parsed.terms) ? (parsed.terms as Record<string, unknown>[]) : [],
+      ndiResults: Array.isArray(parsed.ndiResults)
+        ? (parsed.ndiResults as Record<string, unknown>[])
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeClinicalArchiveToDisk(archive: ServerClinicalArchive): boolean {
+  try {
+    if (!CLINICAL_STORE_PATH.startsWith(DATA_DIR + path.sep)) return false;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tempPath = `${CLINICAL_STORE_PATH}.tmp`;
+    if (!tempPath.startsWith(DATA_DIR + path.sep)) return false;
+    fs.writeFileSync(tempPath, JSON.stringify(archive, null, 2), 'utf8');
+    fs.renameSync(tempPath, CLINICAL_STORE_PATH);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeRecordArray(input: unknown, maxItems = 2500): Record<string, unknown>[] {
+  if (!Array.isArray(input)) return [];
+  const result: Record<string, unknown>[] = [];
+  for (let i = 0; i < Math.min(input.length, maxItems); i += 1) {
+    const item = input[i];
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const id = (item as Record<string, unknown>).id;
+      if (typeof id === 'string' && id.trim().length > 0 && id.length <= 128) {
+        result.push(item as Record<string, unknown>);
+      }
+    }
+  }
+  return result;
+}
+
+function mergeById(
+  existing: Record<string, unknown>[],
+  incoming: Record<string, unknown>[]
+): Record<string, unknown>[] {
+  const map = new Map<string, Record<string, unknown>>();
+  for (const item of existing) {
+    const id = typeof item.id === 'string' ? item.id : '';
+    if (id) map.set(id, item);
+  }
+  for (const item of incoming) {
+    const id = typeof item.id === 'string' ? item.id : '';
+    if (id) map.set(id, item);
+  }
+  return Array.from(map.values());
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16kb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   // ==================== PATIENT ACCESS AUTH API ====================
   app.get('/api/patient-access/status', (req, res) => {
@@ -149,6 +246,7 @@ async function startServer() {
     const configured = Boolean(envCreds || claimedCredential);
     const token = extractBearerToken(req);
     const verified = token ? verifySessionToken(token) : null;
+    const diskArchive = readClinicalArchiveFromDisk();
 
     res.json({
       configured,
@@ -156,6 +254,7 @@ async function startServer() {
       source: envCreds ? 'env' : claimedCredential ? 'claimed' : 'none',
       unlocked: Boolean(verified),
       login: verified?.sub ?? null,
+      serverArchiveUpdatedAt: diskArchive?.updatedAt ?? null,
     });
   });
 
@@ -276,6 +375,92 @@ async function startServer() {
       return;
     }
     res.json({ unlocked: true, login: verified.sub, expiresAt: verified.exp });
+  });
+
+  // ==================== PERSISTENT PATIENT RECORDS ARCHIVE API ====================
+  app.get('/api/patient-records', (req, res) => {
+    const token = extractBearerToken(req);
+    const verified = token ? verifySessionToken(token) : null;
+    if (!verified) {
+      res.status(401).json({ error: 'Sessão bloqueada. Desbloqueie o acesso aos pacientes.' });
+      return;
+    }
+    const archive = readClinicalArchiveFromDisk();
+    res.json({
+      hasArchive: Boolean(archive),
+      archive,
+    });
+  });
+
+  app.post('/api/patient-records', (req, res) => {
+    const token = extractBearerToken(req);
+    const verified = token ? verifySessionToken(token) : null;
+    if (!verified) {
+      res.status(401).json({ error: 'Sessão bloqueada. Desbloqueie o acesso aos pacientes.' });
+      return;
+    }
+
+    const mode = req.body?.mode === 'merge' ? 'merge' : 'replace';
+    const existing = readClinicalArchiveFromDisk();
+
+    const incomingPatients = sanitizeRecordArray(req.body?.patients);
+    const incomingAnamneses = sanitizeRecordArray(req.body?.anamneses);
+    const incomingProtocols = sanitizeRecordArray(req.body?.patientProtocols);
+    const incomingEvolutions = sanitizeRecordArray(req.body?.evolutions);
+    const incomingTerms = sanitizeRecordArray(req.body?.terms);
+    const incomingNdi = sanitizeRecordArray(req.body?.ndiResults);
+    const incomingProfile =
+      req.body?.profile && typeof req.body.profile === 'object' && !Array.isArray(req.body.profile)
+        ? (req.body.profile as Record<string, unknown>)
+        : existing?.profile ?? null;
+
+    const nextArchive: ServerClinicalArchive = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      profile: incomingProfile,
+      patients:
+        mode === 'merge' && existing
+          ? mergeById(existing.patients, incomingPatients)
+          : incomingPatients,
+      anamneses:
+        mode === 'merge' && existing
+          ? mergeById(existing.anamneses, incomingAnamneses)
+          : incomingAnamneses,
+      patientProtocols:
+        mode === 'merge' && existing
+          ? mergeById(existing.patientProtocols, incomingProtocols)
+          : incomingProtocols,
+      evolutions:
+        mode === 'merge' && existing
+          ? mergeById(existing.evolutions, incomingEvolutions)
+          : incomingEvolutions,
+      terms:
+        mode === 'merge' && existing ? mergeById(existing.terms, incomingTerms) : incomingTerms,
+      ndiResults:
+        mode === 'merge' && existing
+          ? mergeById(existing.ndiResults, incomingNdi)
+          : incomingNdi,
+    };
+
+    const ok = writeClinicalArchiveToDisk(nextArchive);
+    if (!ok) {
+      res.status(500).json({ error: 'Falha ao gravar arquivo de armazenamento no servidor.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      updatedAt: nextArchive.updatedAt,
+      counts: {
+        patients: nextArchive.patients.length,
+        anamneses: nextArchive.anamneses.length,
+        patientProtocols: nextArchive.patientProtocols.length,
+        evolutions: nextArchive.evolutions.length,
+        terms: nextArchive.terms.length,
+        ndiResults: nextArchive.ndiResults.length,
+      },
+      archive: nextArchive,
+    });
   });
 
   // ==================== VITE / STATIC FRONTEND ====================

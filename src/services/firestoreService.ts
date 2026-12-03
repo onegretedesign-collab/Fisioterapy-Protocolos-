@@ -153,34 +153,58 @@ export async function deletePatientDoc(ownerId: string, patientId: string): Prom
   }
 }
 
-export async function saveAnamnesisDoc(ownerId: string, record: AnamnesisRecord): Promise<void> {
+export async function saveAnamnesisDoc(
+  ownerId: string,
+  record: AnamnesisRecord,
+  existsInCloud = false
+): Promise<void> {
   const id = sanitizeDocId(record.id, 'ana');
   const path = `clinics/${ownerId}/anamneses/${id}`;
   const ref = doc(db, 'clinics', ownerId, 'anamneses', id);
+  const fields = {
+    date: clampString(record.date, 32),
+    chiefComplaint: clampString(record.chiefComplaint, 2000),
+    hma: clampString(record.hma, 4000),
+    pastHistory: clampString(record.pastHistory, 3000),
+    medications: clampString(record.medications, 2000),
+    painEva: clampNumber(record.painEva, 0, 10, 0),
+    inspection: clampString(record.inspection, 2000),
+    palpation: clampString(record.palpation, 2000),
+    rom: clampString(record.rom, 2000),
+    muscleStrength: clampString(record.muscleStrength, 2000),
+    specialTests: clampString(record.specialTests, 2000),
+    functionalAssessment: clampString(record.functionalAssessment, 2000),
+    treatmentGoals: clampString(record.treatmentGoals, 2000),
+    physioDiagnosis: clampString(record.physioDiagnosis, 1000),
+    signatureDataUrl: clampString(record.signatureDataUrl, 250000),
+  };
   try {
-    await setDoc(ref, {
-      ownerId,
-      patientId: sanitizeDocId(record.patientId, 'pac'),
-      date: clampString(record.date, 32),
-      chiefComplaint: clampString(record.chiefComplaint, 2000),
-      hma: clampString(record.hma, 4000),
-      pastHistory: clampString(record.pastHistory, 3000),
-      medications: clampString(record.medications, 2000),
-      painEva: clampNumber(record.painEva, 0, 10, 0),
-      inspection: clampString(record.inspection, 2000),
-      palpation: clampString(record.palpation, 2000),
-      rom: clampString(record.rom, 2000),
-      muscleStrength: clampString(record.muscleStrength, 2000),
-      specialTests: clampString(record.specialTests, 2000),
-      functionalAssessment: clampString(record.functionalAssessment, 2000),
-      treatmentGoals: clampString(record.treatmentGoals, 2000),
-      physioDiagnosis: clampString(record.physioDiagnosis, 1000),
-      signatureDataUrl: clampString(record.signatureDataUrl, 250000),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (existsInCloud) {
+      await updateDoc(ref, {
+        ...fields,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerId,
+        patientId: sanitizeDocId(record.patientId, 'pac'),
+        ...fields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteAnamnesisDoc(ownerId: string, id: string): Promise<void> {
+  const safeId = sanitizeDocId(id, 'ana');
+  const path = `clinics/${ownerId}/anamneses/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'clinics', ownerId, 'anamneses', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -322,7 +346,8 @@ export interface LocalClinicalBundle {
 }
 
 /**
- * Seeds Firestore on first cloud connection if the user's cloud clinic has no patients yet.
+ * Merges any local records that are not yet in Firestore into the cloud database.
+ * Guarantees zero loss of locally created patient records when connecting or reconnecting to Firebase.
  */
 export async function migrateLocalDataToCloudIfEmpty(
   ownerId: string,
@@ -332,31 +357,57 @@ export async function migrateLocalDataToCloudIfEmpty(
 
   const patientsPath = `clinics/${ownerId}/patients`;
   try {
-    const existingSnap = await getDocs(
-      query(collection(db, patientsPath), where('ownerId', '==', ownerId))
-    );
-    if (!existingSnap.empty || bundle.patients.length === 0) {
-      return false;
-    }
+    const [
+      patientsSnap,
+      anamnesesSnap,
+      protocolsSnap,
+      evolutionsSnap,
+      termsSnap,
+      ndiSnap,
+    ] = await Promise.all([
+      getDocs(query(collection(db, `clinics/${ownerId}/patients`), where('ownerId', '==', ownerId))),
+      getDocs(query(collection(db, `clinics/${ownerId}/anamneses`), where('ownerId', '==', ownerId))),
+      getDocs(
+        query(collection(db, `clinics/${ownerId}/patientProtocols`), where('ownerId', '==', ownerId))
+      ),
+      getDocs(
+        query(collection(db, `clinics/${ownerId}/evolutions`), where('ownerId', '==', ownerId))
+      ),
+      getDocs(query(collection(db, `clinics/${ownerId}/terms`), where('ownerId', '==', ownerId))),
+      getDocs(
+        query(collection(db, `clinics/${ownerId}/ndiResults`), where('ownerId', '==', ownerId))
+      ),
+    ]);
 
-    const validPatientIds = new Set<string>();
+    const cloudPatientIds = new Set(patientsSnap.docs.map((d) => d.id));
+    const cloudAnamnesisIds = new Set(anamnesesSnap.docs.map((d) => d.id));
+    const cloudProtocolIds = new Set(protocolsSnap.docs.map((d) => d.id));
+    const cloudEvolutionIds = new Set(evolutionsSnap.docs.map((d) => d.id));
+    const cloudTermIds = new Set(termsSnap.docs.map((d) => d.id));
+    const cloudNdiIds = new Set(ndiSnap.docs.map((d) => d.id));
+
+    const validPatientIds = new Set<string>(cloudPatientIds);
     const batch = writeBatch(db);
+    let writeCount = 0;
 
     for (const pat of bundle.patients) {
       const pid = sanitizeDocId(pat.id, 'pac');
       validPatientIds.add(pid);
+      if (cloudPatientIds.has(pid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'patients', pid), {
         ownerId,
         ...buildPatientFields(pat),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
     }
 
     for (const ana of bundle.anamneses) {
       const pid = sanitizeDocId(ana.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const aid = sanitizeDocId(ana.id, 'ana');
+      if (cloudAnamnesisIds.has(aid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'anamneses', aid), {
         ownerId,
         patientId: pid,
@@ -378,12 +429,14 @@ export async function migrateLocalDataToCloudIfEmpty(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
     }
 
     for (const proto of bundle.patientProtocols) {
       const pid = sanitizeDocId(proto.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const prid = sanitizeDocId(proto.id, 'pproto');
+      if (cloudProtocolIds.has(prid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'patientProtocols', prid), {
         ownerId,
         patientId: pid,
@@ -402,12 +455,14 @@ export async function migrateLocalDataToCloudIfEmpty(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
     }
 
     for (const ev of bundle.evolutions) {
       const pid = sanitizeDocId(ev.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const eid = sanitizeDocId(ev.id, 'evo');
+      if (cloudEvolutionIds.has(eid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'evolutions', eid), {
         ownerId,
         patientId: pid,
@@ -422,12 +477,14 @@ export async function migrateLocalDataToCloudIfEmpty(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
     }
 
     for (const term of bundle.terms) {
       const pid = sanitizeDocId(term.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const tid = sanitizeDocId(term.id, 'term');
+      if (cloudTermIds.has(tid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'terms', tid), {
         ownerId,
         patientId: pid,
@@ -438,12 +495,14 @@ export async function migrateLocalDataToCloudIfEmpty(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
     }
 
     for (const ndi of bundle.ndiResults) {
       const pid = sanitizeDocId(ndi.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const nid = sanitizeDocId(ndi.id, 'ndi');
+      if (cloudNdiIds.has(nid)) continue;
       batch.set(doc(db, 'clinics', ownerId, 'ndiResults', nid), {
         ownerId,
         patientId: pid,
@@ -455,6 +514,11 @@ export async function migrateLocalDataToCloudIfEmpty(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeCount += 1;
+    }
+
+    if (writeCount === 0) {
+      return false;
     }
 
     await batch.commit();

@@ -5,7 +5,15 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
-import { CheckCircle2, Cloud, CloudOff, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Database,
+  Download,
+  Upload,
+  X,
+} from 'lucide-react';
 import { PatientAccessGate, PatientAccessModal } from './components/PatientAccessGate';
 import { PrintDocumentModal } from './components/PrintDocumentModal';
 import { Sidebar } from './components/Sidebar';
@@ -13,6 +21,7 @@ import { SearchJumpResult, TopBar } from './components/TopBar';
 import { INITIAL_PATIENTS } from './data/clinicalData';
 import { auth, googleProvider } from './firebase';
 import {
+  deleteAnamnesisDoc,
   deleteEvolutionDoc,
   deletePatientDoc,
   deletePatientProtocolDoc,
@@ -111,6 +120,21 @@ function loadStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function mergeArrayById<T extends { id: string }>(localItems: T[], incomingItems: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const item of localItems) {
+    if (item && typeof item.id === 'string' && item.id) {
+      map.set(item.id, item);
+    }
+  }
+  for (const item of incomingItems) {
+    if (item && typeof item.id === 'string' && item.id) {
+      map.set(item.id, item);
+    }
+  }
+  return Array.from(map.values());
+}
+
 export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('inicio');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -122,10 +146,13 @@ export default function App() {
   const [unlockModalOpen, setUnlockModalOpen] = useState<boolean>(false);
   const patientAccessUnlocked = Boolean(accessToken);
 
-  // Firebase Auth & Cloud Firestore Database state
+  // Persistent Server Archive & Firebase Cloud Database state
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [cloudAuthReady, setCloudAuthReady] = useState<boolean>(false);
   const [cloudConnecting, setCloudConnecting] = useState<boolean>(false);
+  const [serverArchiveSyncedAt, setServerArchiveSyncedAt] = useState<string | null>(null);
+  const [serverHydrated, setServerHydrated] = useState<boolean>(false);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Persistent clinical data (synced with Firestore when cloudUser is connected, localStorage fallback)
   const [professional, setProfessional] = useState<ProfessionalProfile>(() => {
@@ -335,6 +362,126 @@ export default function App() {
     notify('Acesso aos dados dos pacientes bloqueado.');
   };
 
+  // Hydrate & merge from persistent server archive once patient access is unlocked
+  useEffect(() => {
+    if (!accessToken) {
+      setServerHydrated(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadServerArchive = async () => {
+      try {
+        const res = await fetch('/api/patient-records', {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok || cancelled) {
+          setServerHydrated(true);
+          return;
+        }
+        const data = (await res.json()) as {
+          hasArchive?: boolean;
+          archive?: {
+            updatedAt?: string;
+            profile?: ProfessionalProfile | null;
+            patients?: Patient[];
+            anamneses?: AnamnesisRecord[];
+            patientProtocols?: PatientProtocolRecord[];
+            evolutions?: EvolutionRecord[];
+            terms?: SignedTermRecord[];
+            ndiResults?: NdiResultRecord[];
+          } | null;
+        };
+
+        if (cancelled) return;
+
+        if (data.hasArchive && data.archive) {
+          const arc = data.archive;
+          if (Array.isArray(arc.patients) && arc.patients.length > 0) {
+            setPatients((prev) => mergeArrayById(prev, arc.patients!));
+          }
+          if (Array.isArray(arc.anamneses) && arc.anamneses.length > 0) {
+            setAnamneses((prev) => mergeArrayById(prev, arc.anamneses!));
+          }
+          if (Array.isArray(arc.patientProtocols) && arc.patientProtocols.length > 0) {
+            setPatientProtocols((prev) => mergeArrayById(prev, arc.patientProtocols!));
+          }
+          if (Array.isArray(arc.evolutions) && arc.evolutions.length > 0) {
+            setEvolutions((prev) => mergeArrayById(prev, arc.evolutions!));
+          }
+          if (Array.isArray(arc.terms) && arc.terms.length > 0) {
+            setTerms((prev) => mergeArrayById(prev, arc.terms!));
+          }
+          if (Array.isArray(arc.ndiResults) && arc.ndiResults.length > 0) {
+            setNdiResults((prev) => mergeArrayById(prev, arc.ndiResults!));
+          }
+          if (arc.updatedAt) {
+            setServerArchiveSyncedAt(arc.updatedAt);
+          }
+        }
+      } catch {
+        // Keep local data if server archive check fails
+      } finally {
+        if (!cancelled) {
+          setServerHydrated(true);
+        }
+      }
+    };
+
+    void loadServerArchive();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  // Auto-save every clinical change to the persistent server archive when unlocked
+  useEffect(() => {
+    if (!accessToken || !serverHydrated) return;
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/patient-records', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            mode: 'replace',
+            profile: professional,
+            patients,
+            anamneses,
+            patientProtocols,
+            evolutions,
+            terms,
+            ndiResults,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { updatedAt?: string };
+          if (data.updatedAt) {
+            setServerArchiveSyncedAt(data.updatedAt);
+          }
+        }
+      } catch {
+        // LocalStorage & Firebase remain active even if offline
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [
+    accessToken,
+    serverHydrated,
+    professional,
+    patients,
+    anamneses,
+    patientProtocols,
+    evolutions,
+    terms,
+    ndiResults,
+  ]);
+
   // Firebase Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -359,17 +506,23 @@ export default function App() {
         );
         if (cancelled) return;
         if (migrated) {
-          notify('Dados dos pacientes sincronizados com o banco de dados na nuvem.');
+          notify('Fichas e dados dos pacientes sincronizados com o banco de dados na nuvem.');
         }
 
         unsubCloud = subscribeClinicData(cloudUser.uid, {
           onProfile: (prof) => setProfessional(prof),
-          onPatients: (items) => setPatients(items),
-          onAnamneses: (items) => setAnamneses(items),
-          onPatientProtocols: (items) => setPatientProtocols(items),
-          onEvolutions: (items) => setEvolutions(items),
-          onTerms: (items) => setTerms(items),
-          onNdiResults: (items) => setNdiResults(items),
+          onPatients: (items) =>
+            setPatients((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
+          onAnamneses: (items) =>
+            setAnamneses((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
+          onPatientProtocols: (items) =>
+            setPatientProtocols((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
+          onEvolutions: (items) =>
+            setEvolutions((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
+          onTerms: (items) =>
+            setTerms((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
+          onNdiResults: (items) =>
+            setNdiResults((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
           onError: () => {
             notify('Erro de permissão ou conexão ao sincronizar com o banco na nuvem.');
           },
@@ -441,17 +594,136 @@ export default function App() {
   };
 
   const handleSaveAnamnesis = (record: AnamnesisRecord) => {
+    const safeId = sanitizeDocId(record.id, 'ana');
     const normalized: AnamnesisRecord = {
       ...record,
-      id: sanitizeDocId(record.id, 'ana'),
+      id: safeId,
       patientId: sanitizeDocId(record.patientId, 'pac'),
     };
-    setAnamneses((prev) => [normalized, ...prev]);
+    const exists = anamneses.some((a) => a.id === safeId);
+
+    setAnamneses((prev) => {
+      const has = prev.some((a) => a.id === safeId);
+      if (has) return prev.map((a) => (a.id === safeId ? normalized : a));
+      return [normalized, ...prev];
+    });
+
     if (activeCloudUid) {
-      void saveAnamnesisDoc(activeCloudUid, normalized).catch(() => {
+      void saveAnamnesisDoc(activeCloudUid, normalized, exists).catch(() => {
         notify('Erro ao salvar anamnese no banco de dados na nuvem.');
       });
     }
+  };
+
+  const handleDeleteAnamnesis = (id: string) => {
+    setAnamneses((prev) => prev.filter((a) => a.id !== id));
+    notify('Ficha de anamnese removida.');
+    if (activeCloudUid) {
+      void deleteAnamnesisDoc(activeCloudUid, id).catch(() => {
+        notify('Erro ao remover ficha no banco na nuvem.');
+      });
+    }
+  };
+
+  const handleExportFullBackup = () => {
+    const payload = {
+      app: 'Fisioterapy — Prevenção e Tratamento da Dor',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile: professional,
+      patients,
+      anamneses,
+      patientProtocols,
+      evolutions,
+      terms,
+      ndiResults,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `backup-fichas-pacientes-fisioterapy-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    notify('Cópia de segurança de todas as fichas exportada com sucesso.');
+  };
+
+  const handleImportFullBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}')) as {
+          profile?: ProfessionalProfile;
+          patients?: Patient[];
+          anamneses?: AnamnesisRecord[];
+          patientProtocols?: PatientProtocolRecord[];
+          evolutions?: EvolutionRecord[];
+          terms?: SignedTermRecord[];
+          ndiResults?: NdiResultRecord[];
+        };
+
+        const importedPatients = Array.isArray(parsed.patients) ? parsed.patients : [];
+        const importedAnamneses = Array.isArray(parsed.anamneses) ? parsed.anamneses : [];
+        const importedProtocols = Array.isArray(parsed.patientProtocols)
+          ? parsed.patientProtocols
+          : [];
+        const importedEvolutions = Array.isArray(parsed.evolutions) ? parsed.evolutions : [];
+        const importedTerms = Array.isArray(parsed.terms) ? parsed.terms : [];
+        const importedNdi = Array.isArray(parsed.ndiResults) ? parsed.ndiResults : [];
+
+        if (
+          importedPatients.length === 0 &&
+          importedAnamneses.length === 0 &&
+          importedProtocols.length === 0 &&
+          importedEvolutions.length === 0
+        ) {
+          notify('O arquivo selecionado não contém fichas de pacientes válidas.');
+          return;
+        }
+
+        const nextPatients = mergeArrayById(patients, importedPatients);
+        const nextAnamneses = mergeArrayById(anamneses, importedAnamneses);
+        const nextProtocols = mergeArrayById(patientProtocols, importedProtocols);
+        const nextEvolutions = mergeArrayById(evolutions, importedEvolutions);
+        const nextTerms = mergeArrayById(terms, importedTerms);
+        const nextNdi = mergeArrayById(ndiResults, importedNdi);
+
+        setPatients(nextPatients);
+        setAnamneses(nextAnamneses);
+        setPatientProtocols(nextProtocols);
+        setEvolutions(nextEvolutions);
+        setTerms(nextTerms);
+        setNdiResults(nextNdi);
+
+        if (activeCloudUid) {
+          void migrateLocalDataToCloudIfEmpty(activeCloudUid, {
+            profile: professional,
+            patients: nextPatients,
+            anamneses: nextAnamneses,
+            patientProtocols: nextProtocols,
+            evolutions: nextEvolutions,
+            terms: nextTerms,
+            ndiResults: nextNdi,
+          });
+        }
+
+        notify(
+          `Backup restaurado: ${nextPatients.length} pacientes e ${nextAnamneses.length} fichas de anamnese armazenadas.`
+        );
+      } catch {
+        notify('Não foi possível ler o arquivo de backup JSON.');
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleSavePatientProtocol = (record: PatientProtocolRecord) => {
@@ -647,38 +919,73 @@ export default function App() {
             {activeSection === 'pacientes' &&
               (patientAccessUnlocked ? (
                 <div className="space-y-5">
-                  {/* Cloud Database Status Strip */}
-                  <div className="max-w-7xl mx-auto px-4 py-3 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {cloudUser ? (
-                        <Cloud className="w-4 h-4 text-emerald-700 shrink-0" />
-                      ) : (
-                        <CloudOff className="w-4 h-4 text-slate-500 shrink-0" />
-                      )}
+                  {/* Persistent Storage & Cloud Backup Strip */}
+                  <div className="max-w-6xl mx-auto p-4 rounded-xl bg-white border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0 mt-0.5">
+                        <Database className="w-4 h-4 text-emerald-700" />
+                      </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs sm:text-sm font-semibold text-slate-900">
+                            Armazenamento Permanente de Fichas Ativo
+                          </p>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800 tabular-nums">
+                            {patients.length} pacientes · {anamneses.length} fichas ·{' '}
+                            {patientProtocols.length} protocolos · {evolutions.length} evoluções
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
                           {cloudUser
-                            ? 'Banco de Dados na Nuvem (Firebase) Conectado'
-                            : 'Conecte sua conta para sincronizar o banco de dados na nuvem'}
-                        </p>
-                        <p className="text-xs text-slate-500 truncate">
-                          {cloudUser
-                            ? `Todos os pacientes, anamneses, protocolos e evoluções estão sincronizados em tempo real (${cloudUser.email}).`
-                            : 'Os dados salvos localmente serão enviados automaticamente ao conectar sua conta Google.'}
+                            ? `Sincronizado automaticamente no servidor do sistema e no Firebase Cloud (${cloudUser.email}).`
+                            : serverArchiveSyncedAt
+                              ? `Guardado automaticamente no servidor do sistema e no dispositivo (última gravação às ${new Date(serverArchiveSyncedAt).toLocaleTimeString('pt-BR')}).`
+                              : 'Guardado automaticamente no servidor do sistema e no navegador para futuras utilizações sem perda.'}
                         </p>
                       </div>
                     </div>
-                    {!cloudUser && (
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <input
+                        ref={backupFileInputRef}
+                        type="file"
+                        accept="application/json,.json"
+                        onChange={handleImportFullBackup}
+                        className="hidden"
+                      />
                       <button
                         type="button"
-                        onClick={handleConnectCloud}
-                        disabled={cloudConnecting}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={handleExportFullBackup}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        <Cloud className="w-3.5 h-3.5" />
-                        {cloudConnecting ? 'Conectando...' : 'Conectar Banco Firebase'}
+                        <Download className="w-3.5 h-3.5 text-emerald-700" />
+                        Exportar Backup (.JSON)
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => backupFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 text-emerald-700" />
+                        Restaurar Backup
+                      </button>
+                      {!cloudUser ? (
+                        <button
+                          type="button"
+                          onClick={handleConnectCloud}
+                          disabled={cloudConnecting}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <Cloud className="w-3.5 h-3.5" />
+                          {cloudConnecting ? 'Conectando...' : 'Sincronizar Nuvem Google'}
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+                          <Cloud className="w-3.5 h-3.5 text-emerald-700" />
+                          Nuvem Conectada
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <PatientsView
@@ -690,6 +997,7 @@ export default function App() {
                     ndiResults={ndiResults}
                     onSavePatient={handleSavePatient}
                     onDeletePatient={handleDeletePatient}
+                    onDeleteAnamnesis={handleDeleteAnamnesis}
                     onDeletePatientProtocol={handleDeletePatientProtocol}
                     onOpenModuleWithPatient={handleOpenModuleWithPatient}
                     onPrintDocument={setPrintDocument}
@@ -772,6 +1080,7 @@ export default function App() {
                   preselectedPatientId={preselectedPatientId}
                   initialTab={preselectedAnamnesisTab}
                   onSaveAnamnesis={handleSaveAnamnesis}
+                  onDeleteAnamnesis={handleDeleteAnamnesis}
                   onSavePatient={handleSavePatient}
                   onSavePatientProtocol={handleSavePatientProtocol}
                   onDeletePatientProtocol={handleDeletePatientProtocol}
