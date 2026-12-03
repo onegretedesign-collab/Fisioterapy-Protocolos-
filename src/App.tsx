@@ -157,6 +157,7 @@ export default function App() {
   const [serverArchiveSyncedAt, setServerArchiveSyncedAt] = useState<string | null>(null);
   const [serverHydrated, setServerHydrated] = useState<boolean>(false);
   const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingPatientSavesRef = useRef<Map<string, Promise<void>>>(new Map());
 
   // Persistent clinical data (synced with Firestore when cloudUser is connected, localStorage fallback)
   const [professional, setProfessional] = useState<ProfessionalProfile>(() => {
@@ -553,15 +554,23 @@ export default function App() {
 
     const initCloud = async () => {
       try {
+        await cloudUser.getIdToken();
         await reconnectFirestoreNetwork();
-        const migrated = await migrateLocalDataToCloudIfEmpty(
-          cloudUser.uid,
-          latestLocalRef.current
-        );
         if (cancelled) return;
-        if (migrated) {
-          notify('Fichas e dados dos pacientes sincronizados com o banco de dados na nuvem.');
+
+        try {
+          const migrated = await migrateLocalDataToCloudIfEmpty(
+            cloudUser.uid,
+            latestLocalRef.current
+          );
+          if (!cancelled && migrated) {
+            notify('Fichas e dados dos pacientes sincronizados com o banco de dados na nuvem.');
+          }
+        } catch (migErr) {
+          console.error('Firestore initial merge warning:', migErr);
         }
+
+        if (cancelled) return;
 
         unsubCloud = subscribeClinicData(cloudUser.uid, {
           onProfile: (prof) => setProfessional(prof),
@@ -577,13 +586,14 @@ export default function App() {
             setTerms((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
           onNdiResults: (items) =>
             setNdiResults((prev) => (items.length > 0 ? mergeArrayById(prev, items) : prev)),
-          onError: () => {
-            notify('Erro de permissão ou conexão ao sincronizar com o banco na nuvem.');
+          onError: (err) => {
+            console.error('Firestore listener error:', err);
           },
         });
-      } catch {
+      } catch (err) {
+        console.error('Firestore cloud initialization error:', err);
         if (!cancelled) {
-          notify('Não foi possível inicializar a sincronização com o banco na nuvem.');
+          notify('Reconectando ao banco na nuvem... Seus dados locais continuam salvos.');
         }
       }
     };
@@ -632,9 +642,16 @@ export default function App() {
     });
 
     if (activeCloudUid) {
-      void savePatientDoc(activeCloudUid, normalized, exists).catch(() => {
-        notify('Erro ao salvar paciente no banco de dados na nuvem.');
-      });
+      const writePromise = savePatientDoc(activeCloudUid, normalized, exists)
+        .catch(() => {
+          notify('Erro ao salvar paciente no banco de dados na nuvem.');
+        })
+        .finally(() => {
+          if (pendingPatientSavesRef.current.get(safeId) === writePromise) {
+            pendingPatientSavesRef.current.delete(safeId);
+          }
+        });
+      pendingPatientSavesRef.current.set(safeId, writePromise);
     }
   };
 
@@ -649,10 +666,11 @@ export default function App() {
 
   const handleSaveAnamnesis = (record: AnamnesisRecord) => {
     const safeId = sanitizeDocId(record.id, 'ana');
+    const safePatientId = sanitizeDocId(record.patientId, 'pac');
     const normalized: AnamnesisRecord = {
       ...record,
       id: safeId,
-      patientId: sanitizeDocId(record.patientId, 'pac'),
+      patientId: safePatientId,
     };
     const exists = anamneses.some((a) => a.id === safeId);
 
@@ -663,7 +681,12 @@ export default function App() {
     });
 
     if (activeCloudUid) {
-      void saveAnamnesisDoc(activeCloudUid, normalized, exists).catch(() => {
+      const pendingParent = pendingPatientSavesRef.current.get(safePatientId);
+      const runSave = async () => {
+        if (pendingParent) await pendingParent;
+        await saveAnamnesisDoc(activeCloudUid, normalized, exists);
+      };
+      void runSave().catch(() => {
         notify('Erro ao salvar anamnese no banco de dados na nuvem.');
       });
     }
@@ -782,10 +805,11 @@ export default function App() {
 
   const handleSavePatientProtocol = (record: PatientProtocolRecord) => {
     const safeId = sanitizeDocId(record.id, 'pproto');
+    const safePatientId = sanitizeDocId(record.patientId, 'pac');
     const normalized: PatientProtocolRecord = {
       ...record,
       id: safeId,
-      patientId: sanitizeDocId(record.patientId, 'pac'),
+      patientId: safePatientId,
     };
     const exists = patientProtocols.some((r) => r.id === safeId);
 
@@ -796,7 +820,12 @@ export default function App() {
     });
 
     if (activeCloudUid) {
-      void savePatientProtocolDoc(activeCloudUid, normalized, exists).catch(() => {
+      const pendingParent = pendingPatientSavesRef.current.get(safePatientId);
+      const runSave = async () => {
+        if (pendingParent) await pendingParent;
+        await savePatientProtocolDoc(activeCloudUid, normalized, exists);
+      };
+      void runSave().catch(() => {
         notify('Erro ao salvar protocolo clínico no banco na nuvem.');
       });
     }

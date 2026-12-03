@@ -118,14 +118,15 @@ function buildPatientFields(patient: Patient) {
 export async function savePatientDoc(
   ownerId: string,
   patient: Patient,
-  existsInCloud: boolean
+  _existsHint = false
 ): Promise<void> {
   const id = sanitizeDocId(patient.id, 'pac');
   const path = `clinics/${ownerId}/patients/${id}`;
   const ref = doc(db, 'clinics', ownerId, 'patients', id);
   const fields = buildPatientFields(patient);
   try {
-    if (existsInCloud) {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
       await updateDoc(ref, {
         ...fields,
         updatedAt: serverTimestamp(),
@@ -139,7 +140,7 @@ export async function savePatientDoc(
       });
     }
   } catch (error) {
-    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -156,7 +157,7 @@ export async function deletePatientDoc(ownerId: string, patientId: string): Prom
 export async function saveAnamnesisDoc(
   ownerId: string,
   record: AnamnesisRecord,
-  existsInCloud = false
+  _existsHint = false
 ): Promise<void> {
   const id = sanitizeDocId(record.id, 'ana');
   const path = `clinics/${ownerId}/anamneses/${id}`;
@@ -179,7 +180,8 @@ export async function saveAnamnesisDoc(
     signatureDataUrl: clampString(record.signatureDataUrl, 250000),
   };
   try {
-    if (existsInCloud) {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
       await updateDoc(ref, {
         ...fields,
         updatedAt: serverTimestamp(),
@@ -194,7 +196,7 @@ export async function saveAnamnesisDoc(
       });
     }
   } catch (error) {
-    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -211,7 +213,7 @@ export async function deleteAnamnesisDoc(ownerId: string, id: string): Promise<v
 export async function savePatientProtocolDoc(
   ownerId: string,
   record: PatientProtocolRecord,
-  existsInCloud: boolean
+  _existsHint = false
 ): Promise<void> {
   const id = sanitizeDocId(record.id, 'pproto');
   const path = `clinics/${ownerId}/patientProtocols/${id}`;
@@ -231,7 +233,8 @@ export async function savePatientProtocolDoc(
     sessionNotes: clampString(record.sessionNotes, 4000),
   };
   try {
-    if (existsInCloud) {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
       await updateDoc(ref, {
         ...fields,
         updatedAt: serverTimestamp(),
@@ -246,7 +249,7 @@ export async function savePatientProtocolDoc(
       });
     }
   } catch (error) {
-    handleFirestoreError(error, existsInCloud ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
@@ -345,9 +348,41 @@ export interface LocalClinicalBundle {
   ndiResults: NdiResultRecord[];
 }
 
+interface PendingDocWrite {
+  ref: ReturnType<typeof doc>;
+  data: Record<string, unknown>;
+}
+
+async function commitWritesInSafeChunks(writes: PendingDocWrite[], chunkSize = 5): Promise<number> {
+  let committed = 0;
+  for (let i = 0; i < writes.length; i += chunkSize) {
+    const slice = writes.slice(i, i + chunkSize);
+    try {
+      const batch = writeBatch(db);
+      for (const item of slice) {
+        batch.set(item.ref, item.data);
+      }
+      await batch.commit();
+      committed += slice.length;
+    } catch {
+      // Fall back to per-document writes so one invalid/existing doc never aborts the rest
+      for (const item of slice) {
+        try {
+          await setDoc(item.ref, item.data);
+          committed += 1;
+        } catch (docErr) {
+          console.error('Firestore migration write skipped for doc:', item.ref.path, docErr);
+        }
+      }
+    }
+  }
+  return committed;
+}
+
 /**
  * Merges any local records that are not yet in Firestore into the cloud database.
- * Guarantees zero loss of locally created patient records when connecting or reconnecting to Firebase.
+ * Commits parent patients first and chunks batches to <=5 docs so Firestore rules'
+ * per-batch lookup limits are never exceeded.
  */
 export async function migrateLocalDataToCloudIfEmpty(
   ownerId: string,
@@ -387,49 +422,57 @@ export async function migrateLocalDataToCloudIfEmpty(
     const cloudNdiIds = new Set(ndiSnap.docs.map((d) => d.id));
 
     const validPatientIds = new Set<string>(cloudPatientIds);
-    const batch = writeBatch(db);
-    let writeCount = 0;
+    const patientWrites: PendingDocWrite[] = [];
 
     for (const pat of bundle.patients) {
       const pid = sanitizeDocId(pat.id, 'pac');
       validPatientIds.add(pid);
       if (cloudPatientIds.has(pid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'patients', pid), {
-        ownerId,
-        ...buildPatientFields(pat),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      patientWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'patients', pid),
+        data: {
+          ownerId,
+          ...buildPatientFields(pat),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
+
+    // Commit parent patients FIRST so child existence rules always succeed
+    let totalCommitted = await commitWritesInSafeChunks(patientWrites, 5);
+
+    const childWrites: PendingDocWrite[] = [];
 
     for (const ana of bundle.anamneses) {
       const pid = sanitizeDocId(ana.patientId, 'pac');
       if (!validPatientIds.has(pid)) continue;
       const aid = sanitizeDocId(ana.id, 'ana');
       if (cloudAnamnesisIds.has(aid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'anamneses', aid), {
-        ownerId,
-        patientId: pid,
-        date: clampString(ana.date, 32),
-        chiefComplaint: clampString(ana.chiefComplaint, 2000),
-        hma: clampString(ana.hma, 4000),
-        pastHistory: clampString(ana.pastHistory, 3000),
-        medications: clampString(ana.medications, 2000),
-        painEva: clampNumber(ana.painEva, 0, 10, 0),
-        inspection: clampString(ana.inspection, 2000),
-        palpation: clampString(ana.palpation, 2000),
-        rom: clampString(ana.rom, 2000),
-        muscleStrength: clampString(ana.muscleStrength, 2000),
-        specialTests: clampString(ana.specialTests, 2000),
-        functionalAssessment: clampString(ana.functionalAssessment, 2000),
-        treatmentGoals: clampString(ana.treatmentGoals, 2000),
-        physioDiagnosis: clampString(ana.physioDiagnosis, 1000),
-        signatureDataUrl: clampString(ana.signatureDataUrl, 250000),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      childWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'anamneses', aid),
+        data: {
+          ownerId,
+          patientId: pid,
+          date: clampString(ana.date, 32),
+          chiefComplaint: clampString(ana.chiefComplaint, 2000),
+          hma: clampString(ana.hma, 4000),
+          pastHistory: clampString(ana.pastHistory, 3000),
+          medications: clampString(ana.medications, 2000),
+          painEva: clampNumber(ana.painEva, 0, 10, 0),
+          inspection: clampString(ana.inspection, 2000),
+          palpation: clampString(ana.palpation, 2000),
+          rom: clampString(ana.rom, 2000),
+          muscleStrength: clampString(ana.muscleStrength, 2000),
+          specialTests: clampString(ana.specialTests, 2000),
+          functionalAssessment: clampString(ana.functionalAssessment, 2000),
+          treatmentGoals: clampString(ana.treatmentGoals, 2000),
+          physioDiagnosis: clampString(ana.physioDiagnosis, 1000),
+          signatureDataUrl: clampString(ana.signatureDataUrl, 250000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
 
     for (const proto of bundle.patientProtocols) {
@@ -437,25 +480,27 @@ export async function migrateLocalDataToCloudIfEmpty(
       if (!validPatientIds.has(pid)) continue;
       const prid = sanitizeDocId(proto.id, 'pproto');
       if (cloudProtocolIds.has(prid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'patientProtocols', prid), {
-        ownerId,
-        patientId: pid,
-        date: clampString(proto.date, 32),
-        sessionNumber: clampNumber(proto.sessionNumber, 1, 10000, 1),
-        sourceProtocolId: clampString(proto.sourceProtocolId || '', 128),
-        protocolName: clampNonEmpty(proto.protocolName, 'Protocolo Clínico', 240),
-        region: clampString(proto.region, 120),
-        phaseLabel: clampString(proto.phaseLabel, 160),
-        objectives: clampString(proto.objectives, 4000),
-        resources: clampString(proto.resources, 4000),
-        kinesiotherapy: clampString(proto.kinesiotherapy, 4000),
-        precautions: clampString(proto.precautions, 4000),
-        progressionCriteria: clampString(proto.progressionCriteria, 4000),
-        sessionNotes: clampString(proto.sessionNotes, 4000),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      childWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'patientProtocols', prid),
+        data: {
+          ownerId,
+          patientId: pid,
+          date: clampString(proto.date, 32),
+          sessionNumber: clampNumber(proto.sessionNumber, 1, 10000, 1),
+          sourceProtocolId: clampString(proto.sourceProtocolId || '', 128),
+          protocolName: clampNonEmpty(proto.protocolName, 'Protocolo Clínico', 240),
+          region: clampString(proto.region, 120),
+          phaseLabel: clampString(proto.phaseLabel, 160),
+          objectives: clampString(proto.objectives, 4000),
+          resources: clampString(proto.resources, 4000),
+          kinesiotherapy: clampString(proto.kinesiotherapy, 4000),
+          precautions: clampString(proto.precautions, 4000),
+          progressionCriteria: clampString(proto.progressionCriteria, 4000),
+          sessionNotes: clampString(proto.sessionNotes, 4000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
 
     for (const ev of bundle.evolutions) {
@@ -463,21 +508,23 @@ export async function migrateLocalDataToCloudIfEmpty(
       if (!validPatientIds.has(pid)) continue;
       const eid = sanitizeDocId(ev.id, 'evo');
       if (cloudEvolutionIds.has(eid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'evolutions', eid), {
-        ownerId,
-        patientId: pid,
-        date: clampString(ev.date, 32),
-        sessionNumber: clampNumber(ev.sessionNumber, 1, 10000, 1),
-        evaBefore: clampNumber(ev.evaBefore, 0, 10, 0),
-        evaAfter: clampNumber(ev.evaAfter, 0, 10, 0),
-        subjective: clampString(ev.subjective, 3000),
-        procedures: clampString(ev.procedures, 4000),
-        response: clampString(ev.response, 3000),
-        nextPlan: clampString(ev.nextPlan, 3000),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      childWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'evolutions', eid),
+        data: {
+          ownerId,
+          patientId: pid,
+          date: clampString(ev.date, 32),
+          sessionNumber: clampNumber(ev.sessionNumber, 1, 10000, 1),
+          evaBefore: clampNumber(ev.evaBefore, 0, 10, 0),
+          evaAfter: clampNumber(ev.evaAfter, 0, 10, 0),
+          subjective: clampString(ev.subjective, 3000),
+          procedures: clampString(ev.procedures, 4000),
+          response: clampString(ev.response, 3000),
+          nextPlan: clampString(ev.nextPlan, 3000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
 
     for (const term of bundle.terms) {
@@ -485,17 +532,19 @@ export async function migrateLocalDataToCloudIfEmpty(
       if (!validPatientIds.has(pid)) continue;
       const tid = sanitizeDocId(term.id, 'term');
       if (cloudTermIds.has(tid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'terms', tid), {
-        ownerId,
-        patientId: pid,
-        termType: clampNonEmpty(term.termType, 'Termo de Consentimento', 200),
-        date: clampString(term.date, 32),
-        content: clampNonEmpty(term.content, 'Termo assinado.', 12000),
-        signatureDataUrl: clampString(term.signatureDataUrl, 250000),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      childWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'terms', tid),
+        data: {
+          ownerId,
+          patientId: pid,
+          termType: clampNonEmpty(term.termType, 'Termo de Consentimento', 200),
+          date: clampString(term.date, 32),
+          content: clampNonEmpty(term.content, 'Termo assinado.', 12000),
+          signatureDataUrl: clampString(term.signatureDataUrl, 250000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
 
     for (const ndi of bundle.ndiResults) {
@@ -503,26 +552,24 @@ export async function migrateLocalDataToCloudIfEmpty(
       if (!validPatientIds.has(pid)) continue;
       const nid = sanitizeDocId(ndi.id, 'ndi');
       if (cloudNdiIds.has(nid)) continue;
-      batch.set(doc(db, 'clinics', ownerId, 'ndiResults', nid), {
-        ownerId,
-        patientId: pid,
-        date: clampString(ndi.date, 32),
-        score: clampNumber(ndi.score, 0, 50, 0),
-        maxScore: clampNumber(ndi.maxScore, 1, 50, 50),
-        percentage: clampNumber(ndi.percentage, 0, 100, 0),
-        classification: clampNonEmpty(ndi.classification, 'Sem incapacidade', 120),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      childWrites.push({
+        ref: doc(db, 'clinics', ownerId, 'ndiResults', nid),
+        data: {
+          ownerId,
+          patientId: pid,
+          date: clampString(ndi.date, 32),
+          score: clampNumber(ndi.score, 0, 50, 0),
+          maxScore: clampNumber(ndi.maxScore, 1, 50, 50),
+          percentage: clampNumber(ndi.percentage, 0, 100, 0),
+          classification: clampNonEmpty(ndi.classification, 'Sem incapacidade', 120),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
       });
-      writeCount += 1;
     }
 
-    if (writeCount === 0) {
-      return false;
-    }
-
-    await batch.commit();
-    return true;
+    totalCommitted += await commitWritesInSafeChunks(childWrites, 5);
+    return totalCommitted > 0;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, patientsPath);
   }

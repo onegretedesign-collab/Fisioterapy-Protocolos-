@@ -3,6 +3,7 @@ import {
   Auth,
   browserLocalPersistence,
   browserPopupRedirectResolver,
+  browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
   indexedDBLocalPersistence,
@@ -16,8 +17,6 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -25,14 +24,12 @@ export const PREFERRED_GOOGLE_EMAIL = 'onegretedesign@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 
-function createPersistentFirestore(): Firestore {
+function createResilientFirestore(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -44,7 +41,11 @@ function createPersistentFirestore(): Firestore {
 function createPersistentAuth(): Auth {
   try {
     return initializeAuth(app, {
-      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+      ],
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
@@ -52,7 +53,7 @@ function createPersistentAuth(): Auth {
   }
 }
 
-export const db = createPersistentFirestore();
+export const db = createResilientFirestore();
 export const auth = createPersistentAuth();
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
@@ -62,12 +63,20 @@ googleProvider.setCustomParameters({
 export async function ensureAuthPersistence(): Promise<void> {
   try {
     await setPersistence(auth, indexedDBLocalPersistence);
+    return;
   } catch {
-    try {
-      await setPersistence(auth, browserLocalPersistence);
-    } catch {
-      // Fall back to SDK default persistence if storage APIs are restricted
-    }
+    // IndexedDB may be blocked in some mobile iframes
+  }
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+    return;
+  } catch {
+    // localStorage may be blocked in strict private mode
+  }
+  try {
+    await setPersistence(auth, browserSessionPersistence);
+  } catch {
+    // Keep default in-memory persistence as last resort
   }
 }
 
@@ -75,7 +84,7 @@ export async function reconnectFirestoreNetwork(): Promise<void> {
   try {
     await enableNetwork(db);
   } catch {
-    // Ignore transient network errors; Firestore SDK will retry automatically
+    // Ignore transient network errors; Firestore SDK retries automatically
   }
 }
 
