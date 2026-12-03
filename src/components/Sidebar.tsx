@@ -12,6 +12,7 @@ import {
   FileText,
   Home,
   Lock,
+  LogOut,
   Share2,
   SlidersHorizontal,
   Stethoscope,
@@ -35,6 +36,7 @@ interface SidebarProps {
   cloudAuthReady: boolean;
   cloudConnecting: boolean;
   onConnectCloud: () => void;
+  onDisconnectCloud: () => void;
 }
 
 const MAIN_MENU: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -72,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   cloudAuthReady,
   cloudConnecting,
   onConnectCloud,
+  onDisconnectCloud,
 }) => {
   const handleNavClick = (id: NavSection) => {
     onSelect(id);
@@ -212,17 +215,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
         ) : cloudUserEmail ? (
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-emerald-950/50 border border-emerald-700/50">
-            <div className="relative shrink-0">
-              <Cloud className="w-4 h-4 text-emerald-400" />
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#111827]" />
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-950/50 border border-emerald-700/50">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="relative shrink-0">
+                <Cloud className="w-4 h-4 text-emerald-400" />
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#111827]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold text-emerald-300 leading-tight">
+                  Banco Sempre Conectado
+                </p>
+                <p className="text-[11px] text-slate-300 truncate">{cloudUserEmail}</p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold text-emerald-300 leading-tight">
-                Banco Sempre Conectado
-              </p>
-              <p className="text-[11px] text-slate-300 truncate">{cloudUserEmail}</p>
-            </div>
+            <button
+              type="button"
+              onClick={onDisconnectCloud}
+              title="Desconectar e-mail do banco de dados"
+              className="p-1.5 text-slate-300 hover:text-white rounded-md hover:bg-slate-800 shrink-0 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         ) : (
           <button

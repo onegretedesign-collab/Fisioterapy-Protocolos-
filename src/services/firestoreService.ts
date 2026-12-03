@@ -22,6 +22,7 @@ import {
   ProfessionalProfile,
   SignedTermRecord,
 } from '../types';
+import { sanitizeSignatureDataUrl } from '../utils/sanitize';
 
 function clampString(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
@@ -177,7 +178,7 @@ export async function saveAnamnesisDoc(
     functionalAssessment: clampString(record.functionalAssessment, 2000),
     treatmentGoals: clampString(record.treatmentGoals, 2000),
     physioDiagnosis: clampString(record.physioDiagnosis, 1000),
-    signatureDataUrl: clampString(record.signatureDataUrl, 250000),
+    signatureDataUrl: sanitizeSignatureDataUrl(record.signatureDataUrl),
   };
   try {
     const snap = await getDoc(ref);
@@ -308,7 +309,7 @@ export async function saveSignedTermDoc(ownerId: string, record: SignedTermRecor
       termType: clampNonEmpty(record.termType, 'Termo de Consentimento', 200),
       date: clampString(record.date, 32),
       content: clampNonEmpty(record.content, 'Termo assinado.', 12000),
-      signatureDataUrl: clampString(record.signatureDataUrl, 250000),
+      signatureDataUrl: sanitizeSignatureDataUrl(record.signatureDataUrl),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -468,7 +469,7 @@ export async function migrateLocalDataToCloudIfEmpty(
           functionalAssessment: clampString(ana.functionalAssessment, 2000),
           treatmentGoals: clampString(ana.treatmentGoals, 2000),
           physioDiagnosis: clampString(ana.physioDiagnosis, 1000),
-          signatureDataUrl: clampString(ana.signatureDataUrl, 250000),
+          signatureDataUrl: sanitizeSignatureDataUrl(ana.signatureDataUrl),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
@@ -540,7 +541,7 @@ export async function migrateLocalDataToCloudIfEmpty(
           termType: clampNonEmpty(term.termType, 'Termo de Consentimento', 200),
           date: clampString(term.date, 32),
           content: clampNonEmpty(term.content, 'Termo assinado.', 12000),
-          signatureDataUrl: clampString(term.signatureDataUrl, 250000),
+          signatureDataUrl: sanitizeSignatureDataUrl(term.signatureDataUrl),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
@@ -678,7 +679,7 @@ export function subscribeClinicData(
               functionalAssessment: String(data.functionalAssessment ?? ''),
               treatmentGoals: String(data.treatmentGoals ?? ''),
               physioDiagnosis: String(data.physioDiagnosis ?? ''),
-              signatureDataUrl: String(data.signatureDataUrl ?? ''),
+              signatureDataUrl: sanitizeSignatureDataUrl(data.signatureDataUrl),
             };
           })
           .sort((a, b) => b.date.localeCompare(a.date));
@@ -765,7 +766,7 @@ export function subscribeClinicData(
               termType: String(data.termType ?? ''),
               date: String(data.date ?? ''),
               content: String(data.content ?? ''),
-              signatureDataUrl: String(data.signatureDataUrl ?? ''),
+              signatureDataUrl: sanitizeSignatureDataUrl(data.signatureDataUrl),
             };
           })
           .sort((a, b) => b.date.localeCompare(a.date));

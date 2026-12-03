@@ -20,8 +20,6 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-export const PREFERRED_GOOGLE_EMAIL = 'onegretedesign@gmail.com';
-
 const app = initializeApp(firebaseConfig);
 
 function createResilientFirestore(): Firestore {
@@ -57,7 +55,7 @@ export const db = createResilientFirestore();
 export const auth = createPersistentAuth();
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
-  login_hint: PREFERRED_GOOGLE_EMAIL,
+  prompt: 'select_account',
 });
 
 export async function ensureAuthPersistence(): Promise<void> {

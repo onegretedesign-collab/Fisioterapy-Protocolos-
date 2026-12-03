@@ -7,6 +7,7 @@ import {
   formatDateBr,
   triggerPrintDocument,
 } from '../utils/documentExport';
+import { sanitizeSignatureDataUrl } from '../utils/sanitize';
 
 interface PrintDocumentModalProps {
   documentData: PrintableDocument | null;
@@ -46,6 +47,7 @@ export const PrintDocumentModal: React.FC<PrintDocumentModalProps> = ({
 
   const summary = documentData.patientSummary;
   const summaryMetrics = summary ? computeSummaryMetrics(summary) : null;
+  const safeSignatureUrl = sanitizeSignatureDataUrl(documentData.signatureDataUrl);
 
   return (
     <div className="print-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 overflow-y-auto">
@@ -557,10 +559,10 @@ export const PrintDocumentModal: React.FC<PrintDocumentModalProps> = ({
 
             {/* Signature Footer */}
             <div className="print-avoid-break mt-10 pt-6 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-8">
-              {documentData.signatureDataUrl ? (
+              {safeSignatureUrl ? (
                 <div className="flex flex-col items-center">
                   <img
-                    src={documentData.signatureDataUrl}
+                    src={safeSignatureUrl}
                     alt="Assinatura digital do paciente"
                     className="h-20 object-contain mb-1"
                   />

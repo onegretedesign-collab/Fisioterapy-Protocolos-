@@ -4,6 +4,7 @@ import {
   PrintableDocument,
   ProfessionalProfile,
 } from '../types';
+import { sanitizeSignatureDataUrl } from './sanitize';
 
 export function formatDateBr(value?: string): string {
   if (!value) return '—';
@@ -282,8 +283,9 @@ export function buildPrintableHtml(
     </header>
   `;
 
-  const signatureImgHtml = documentData.signatureDataUrl
-    ? `<img src="${documentData.signatureDataUrl}" alt="Assinatura digital do paciente" class="sig-img" />`
+  const safeSignatureUrl = sanitizeSignatureDataUrl(documentData.signatureDataUrl);
+  const signatureImgHtml = safeSignatureUrl
+    ? `<img src="${escapeHtml(safeSignatureUrl)}" alt="Assinatura digital do paciente" class="sig-img" />`
     : '';
 
   const signaturesHtml = `
@@ -1067,10 +1069,11 @@ export function downloadPdfDocument(
   const rightCenter = marginX + contentWidth * 0.75;
   const lineHalf = 34;
 
-  if (documentData.signatureDataUrl && documentData.signatureDataUrl.startsWith('data:image/')) {
+  const safePdfSignature = sanitizeSignatureDataUrl(documentData.signatureDataUrl);
+  if (safePdfSignature) {
     try {
-      const format = documentData.signatureDataUrl.includes('image/jpeg') ? 'JPEG' : 'PNG';
-      doc.addImage(documentData.signatureDataUrl, format, leftCenter - 26, y - 15, 52, 14);
+      const format = safePdfSignature.includes('image/jpeg') ? 'JPEG' : 'PNG';
+      doc.addImage(safePdfSignature, format, leftCenter - 26, y - 15, 52, 14);
     } catch {
       // Ignore invalid image data URL
     }

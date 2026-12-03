@@ -201,7 +201,8 @@
         },
         "signatureDataUrl": {
           "type": "string",
-          "maxLength": 250000
+          "maxLength": 250000,
+          "pattern": "^(|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
         },
         "createdAt": {
           "type": "string",
@@ -430,7 +431,8 @@
         },
         "signatureDataUrl": {
           "type": "string",
-          "maxLength": 250000
+          "maxLength": 250000,
+          "pattern": "^(|data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+)$"
         },
         "createdAt": {
           "type": "string",

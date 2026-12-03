@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
+import { sanitizeSignatureDataUrl } from '../utils/sanitize';
 
 interface SignaturePadProps {
   value: string;
@@ -32,13 +33,14 @@ export const SignaturePad: React.FC<SignaturePadProps> = ({
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 2.2;
 
-    if (value) {
+    const safeValue = sanitizeSignatureDataUrl(value);
+    if (safeValue) {
       const img = new Image();
       img.onload = () => {
         ctx.drawImage(img, 0, 0, rect.width, rect.height);
         setHasStroke(true);
       };
-      img.src = value;
+      img.src = safeValue;
     } else {
       ctx.clearRect(0, 0, rect.width, rect.height);
       setHasStroke(false);

@@ -4,12 +4,13 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
   Cloud,
   Database,
   Download,
+  LogOut,
   Upload,
   X,
 } from 'lucide-react';
@@ -66,6 +67,7 @@ import { QuickGuidesView } from './views/QuickGuidesView';
 import { SocialMediaView } from './views/SocialMediaView';
 import { SpecialTestsView } from './views/SpecialTestsView';
 import { TermsView } from './views/TermsView';
+import { sanitizeSignatureDataUrl } from './utils/sanitize';
 
 const DEFAULT_PROFILE: ProfessionalProfile = {
   name: 'Nathalia Guimarães Nolêto',
@@ -496,6 +498,31 @@ export default function App() {
       await ensureAuthPersistence();
       if (!active) return;
       unsubscribe = onAuthStateChanged(auth, (user) => {
+        let alreadyReset = false;
+        try {
+          alreadyReset = localStorage.getItem('fisioterapy_cloud_reset_v1') === '1';
+        } catch {
+          alreadyReset = true;
+        }
+
+        if (!alreadyReset) {
+          try {
+            localStorage.setItem('fisioterapy_cloud_reset_v1', '1');
+            localStorage.removeItem('fisioterapy_linked_google_email');
+          } catch {
+            // Ignore storage quota errors
+          }
+          if (user) {
+            void signOut(auth).catch(() => {
+              // Ignore sign-out errors
+            });
+            setCloudUser(null);
+            setCloudAuthReady(true);
+            notify('Conta Google anterior desconectada. Conecte o novo e-mail quando desejar.');
+            return;
+          }
+        }
+
         setCloudUser(user);
         setCloudAuthReady(true);
         if (user?.email) {
@@ -514,7 +541,7 @@ export default function App() {
       active = false;
       unsubscribe?.();
     };
-  }, []);
+  }, [notify]);
 
   // Keep Google Firebase session and Firestore network alive continuously (even after idle/sleep/offline)
   useEffect(() => {
@@ -624,6 +651,21 @@ export default function App() {
       notify('Login na nuvem cancelado ou bloqueado pelo navegador.');
     } finally {
       setCloudConnecting(false);
+    }
+  };
+
+  const handleDisconnectCloud = async () => {
+    try {
+      await signOut(auth);
+      try {
+        localStorage.removeItem('fisioterapy_linked_google_email');
+      } catch {
+        // Ignore storage errors
+      }
+      setCloudUser(null);
+      notify('E-mail desconectado do banco de dados. Agora você pode conectar uma nova conta Google.');
+    } catch {
+      notify('Erro ao desconectar conta Google.');
     }
   };
 
@@ -749,12 +791,22 @@ export default function App() {
         };
 
         const importedPatients = Array.isArray(parsed.patients) ? parsed.patients : [];
-        const importedAnamneses = Array.isArray(parsed.anamneses) ? parsed.anamneses : [];
+        const importedAnamneses = Array.isArray(parsed.anamneses)
+          ? parsed.anamneses.map((a) => ({
+              ...a,
+              signatureDataUrl: sanitizeSignatureDataUrl(a?.signatureDataUrl),
+            }))
+          : [];
         const importedProtocols = Array.isArray(parsed.patientProtocols)
           ? parsed.patientProtocols
           : [];
         const importedEvolutions = Array.isArray(parsed.evolutions) ? parsed.evolutions : [];
-        const importedTerms = Array.isArray(parsed.terms) ? parsed.terms : [];
+        const importedTerms = Array.isArray(parsed.terms)
+          ? parsed.terms.map((t) => ({
+              ...t,
+              signatureDataUrl: sanitizeSignatureDataUrl(t?.signatureDataUrl),
+            }))
+          : [];
         const importedNdi = Array.isArray(parsed.ndiResults) ? parsed.ndiResults : [];
 
         if (
@@ -842,14 +894,20 @@ export default function App() {
   };
 
   const handleAddEvolution = (record: EvolutionRecord) => {
+    const safePatientId = sanitizeDocId(record.patientId, 'pac');
     const normalized: EvolutionRecord = {
       ...record,
       id: sanitizeDocId(record.id, 'evo'),
-      patientId: sanitizeDocId(record.patientId, 'pac'),
+      patientId: safePatientId,
     };
     setEvolutions((prev) => [...prev, normalized]);
     if (activeCloudUid) {
-      void saveEvolutionDoc(activeCloudUid, normalized).catch(() => {
+      const pendingParent = pendingPatientSavesRef.current.get(safePatientId);
+      const runSave = async () => {
+        if (pendingParent) await pendingParent;
+        await saveEvolutionDoc(activeCloudUid, normalized);
+      };
+      void runSave().catch(() => {
         notify('Erro ao salvar evolução no banco de dados na nuvem.');
       });
     }
@@ -866,28 +924,41 @@ export default function App() {
   };
 
   const handleSaveTerm = (record: SignedTermRecord) => {
+    const safePatientId = sanitizeDocId(record.patientId, 'pac');
     const normalized: SignedTermRecord = {
       ...record,
       id: sanitizeDocId(record.id, 'term'),
-      patientId: sanitizeDocId(record.patientId, 'pac'),
+      patientId: safePatientId,
+      signatureDataUrl: sanitizeSignatureDataUrl(record.signatureDataUrl),
     };
     setTerms((prev) => [normalized, ...prev]);
     if (activeCloudUid) {
-      void saveSignedTermDoc(activeCloudUid, normalized).catch(() => {
+      const pendingParent = pendingPatientSavesRef.current.get(safePatientId);
+      const runSave = async () => {
+        if (pendingParent) await pendingParent;
+        await saveSignedTermDoc(activeCloudUid, normalized);
+      };
+      void runSave().catch(() => {
         notify('Erro ao salvar termo no banco de dados na nuvem.');
       });
     }
   };
 
   const handleSaveNdiResult = (record: NdiResultRecord) => {
+    const safePatientId = sanitizeDocId(record.patientId, 'pac');
     const normalized: NdiResultRecord = {
       ...record,
       id: sanitizeDocId(record.id, 'ndi'),
-      patientId: sanitizeDocId(record.patientId, 'pac'),
+      patientId: safePatientId,
     };
     setNdiResults((prev) => [normalized, ...prev]);
     if (activeCloudUid) {
-      void saveNdiResultDoc(activeCloudUid, normalized).catch(() => {
+      const pendingParent = pendingPatientSavesRef.current.get(safePatientId);
+      const runSave = async () => {
+        if (pendingParent) await pendingParent;
+        await saveNdiResultDoc(activeCloudUid, normalized);
+      };
+      void runSave().catch(() => {
         notify('Erro ao salvar avaliação NDI no banco de dados na nuvem.');
       });
     }
@@ -973,6 +1044,7 @@ export default function App() {
           cloudAuthReady={cloudAuthReady}
           cloudConnecting={cloudConnecting}
           onConnectCloud={handleConnectCloud}
+          onDisconnectCloud={handleDisconnectCloud}
         />
 
         <div className="flex-1 flex flex-col min-w-0">
@@ -1068,10 +1140,21 @@ export default function App() {
                           {cloudConnecting ? 'Conectando...' : 'Conectar Conta Google'}
                         </button>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 whitespace-nowrap">
-                          <Cloud className="w-3.5 h-3.5 text-emerald-700" />
-                          Sempre Conectado ({cloudUser.email})
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 whitespace-nowrap">
+                            <Cloud className="w-3.5 h-3.5 text-emerald-700" />
+                            Sempre Conectado ({cloudUser.email})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleDisconnectCloud}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 text-xs font-semibold text-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+                            title="Desconectar e-mail do banco de dados"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            Desconectar
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

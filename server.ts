@@ -28,8 +28,18 @@ interface ClaimedCredential {
 }
 
 let claimedCredential: ClaimedCredential | null = null;
-const revokedTokenIds = new Set<string>();
+const revokedTokenIds = new Map<string, number>();
 const failedAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
+
+function pruneExpiredMemoryState(): void {
+  const now = Date.now();
+  for (const [jti, exp] of revokedTokenIds.entries()) {
+    if (exp <= now) revokedTokenIds.delete(jti);
+  }
+  for (const [ip, entry] of failedAttemptsByIp.entries()) {
+    if (entry.resetAt <= now) failedAttemptsByIp.delete(ip);
+  }
+}
 
 function getEnvCredentials(): { login: string; password: string } | null {
   const envPass = process.env.PATIENT_ACCESS_PASSWORD?.trim();
@@ -126,6 +136,7 @@ function checkRateLimit(ip: string): boolean {
 }
 
 function recordFailedAttempt(ip: string): void {
+  pruneExpiredMemoryState();
   const now = Date.now();
   const entry = failedAttemptsByIp.get(ip);
   if (!entry || now > entry.resetAt) {
@@ -204,6 +215,27 @@ function writeClinicalArchiveToDisk(archive: ServerClinicalArchive): boolean {
   }
 }
 
+const SAFE_SIGNATURE_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizePlainObject(input: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(input)) {
+    if (DANGEROUS_KEYS.has(key)) continue;
+    if (key === 'signatureDataUrl') {
+      const str = typeof value === 'string' ? value.trim() : '';
+      clean[key] =
+        str.length <= 250000 && SAFE_SIGNATURE_DATA_URL_REGEX.test(str) ? str : '';
+    } else if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      clean[key] = value;
+    } else if (value === null || value === undefined) {
+      clean[key] = '';
+    }
+  }
+  return { ...clean };
+}
+
 function sanitizeRecordArray(input: unknown, maxItems = 2500): Record<string, unknown>[] {
   if (!Array.isArray(input)) return [];
   const result: Record<string, unknown>[] = [];
@@ -212,7 +244,7 @@ function sanitizeRecordArray(input: unknown, maxItems = 2500): Record<string, un
     if (item && typeof item === 'object' && !Array.isArray(item)) {
       const id = (item as Record<string, unknown>).id;
       if (typeof id === 'string' && id.trim().length > 0 && id.length <= 128) {
-        result.push(item as Record<string, unknown>);
+        result.push(sanitizePlainObject(item as Record<string, unknown>));
       }
     }
   }
@@ -238,6 +270,12 @@ function mergeById(
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
 
   // ==================== PATIENT ACCESS AUTH API ====================
@@ -359,10 +397,11 @@ async function startServer() {
   });
 
   app.post('/api/patient-access/logout', (req, res) => {
+    pruneExpiredMemoryState();
     const token = extractBearerToken(req);
     const verified = token ? verifySessionToken(token) : null;
     if (verified) {
-      revokedTokenIds.add(verified.jti);
+      revokedTokenIds.set(verified.jti, verified.exp);
     }
     res.json({ unlocked: false });
   });
@@ -411,7 +450,7 @@ async function startServer() {
     const incomingNdi = sanitizeRecordArray(req.body?.ndiResults);
     const incomingProfile =
       req.body?.profile && typeof req.body.profile === 'object' && !Array.isArray(req.body.profile)
-        ? (req.body.profile as Record<string, unknown>)
+        ? sanitizePlainObject(req.body.profile as Record<string, unknown>)
         : existing?.profile ?? null;
 
     const nextArchive: ServerClinicalArchive = {
